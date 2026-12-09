@@ -82,8 +82,9 @@ class WarpedTobitGP(nn.Module):
         lower_bound: Optional[float] = 0.0,
         upper_bound: Optional[float] = None,
         censor_tol: float = 1e-6,
-        init_noise_std: float = 0.20,
-        min_noise_std: float = 0.08,
+        init_noise_std: float = 0.16,
+        min_noise_std: float = 0.065,
+        auto_bg_floor: bool = True,
         jitter: float = 1e-6,
     ) -> None:
         super().__init__()
@@ -98,6 +99,7 @@ class WarpedTobitGP(nn.Module):
         self.upper_bound = upper_bound
         self.censor_tol = censor_tol
         self.min_noise_std = min_noise_std
+        self.auto_bg_floor = auto_bg_floor
         self.jitter = jitter
 
         if kernel_type == "composite":
@@ -141,6 +143,7 @@ class WarpedTobitGP(nn.Module):
         self._zs_mean: float = 0.0
         self._zs_std: float = 1.0
         self._fitted: bool = False
+        self.last_newton_steps: int = 0
 
     @property
     def noise_std(self) -> torch.Tensor:
@@ -272,8 +275,10 @@ class WarpedTobitGP(nn.Module):
             return torch.sum(ll) - 0.5 * torch.dot(f_vec - m, k_inv_d)
 
         cur_obj = joint_obj(f)
+        steps_used = 0
 
-        for _ in range(max_iter):
+        for it in range(max_iter):
+            steps_used = it + 1
             _, g, W = self._obs_log_lik_derivs(f, y, is_uncens, is_left, is_right)
             s = torch.sqrt(W.clamp(min=1e-15))
             # B = I + diag(s) K diag(s), all eigenvalues >= 1
@@ -306,6 +311,7 @@ class WarpedTobitGP(nn.Module):
             if not accepted:
                 break
 
+        self.last_newton_steps = steps_used
         return f
 
     def laplace_log_marginal_likelihood(
@@ -366,7 +372,7 @@ class WarpedTobitGP(nn.Module):
         lml = torch.sum(ll1) - 0.5 * quad - 0.5 * log_det_B
         if include_priors:
             # Weak hyperpriors stabilize Small-N (N=24..96) optimization on canonical [0, 1] latent scale
-            noise_pen = 0.5 * (self.log_noise - math.log(0.12)) ** 2
+            noise_pen = 0.35 * (self.log_noise - math.log(0.11)) ** 2
             beta_pen = 0.005 * (self.beta_0 - self._beta0_init) ** 2
             if self.beta_1 is not None:
                 beta_pen = beta_pen + 0.05 * self.beta_1 ** 2
@@ -410,6 +416,18 @@ class WarpedTobitGP(nn.Module):
             self._scaled_upper = (
                 (float(self.upper_bound) - y_lo) / y_scale if self.upper_bound is not None else None
             )
+            # Adaptive assay background noise-floor censoring for heavily zero-inflated screens:
+            # prevents residual sequencing/spectrophotometric dead-variant noise (e.g. <= 2.5% of range)
+            # from distorting concave Box-Cox Jacobians when nominal lower_bound is 0.
+            if (
+                self.use_tobit
+                and self.auto_bg_floor
+                and self._scaled_lower is not None
+                and self._scaled_lower <= 0.025
+                and len(y_t) >= 16
+                and float((y_t <= 0.06).to(torch.float64).mean().item()) >= 0.45
+            ):
+                self._scaled_lower = max(float(self._scaled_lower), 0.025)
         else:
             self._y_shift = 0.0
             self._y_scale = 1.0

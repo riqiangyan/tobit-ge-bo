@@ -1,8 +1,9 @@
 """Main multi-landscape closed-loop ALDE benchmark script.
 
-Evaluates TobitGE-BO and 8 competitive baselines across combinatorially complete
-protein fitness landscapes from Caltech's SSMuLA benchmark using paired random
-seeds and CPU multiprocessing.
+Evaluates TobitGE-BO (both sequence-only and ESM-2 multimodal variants), Bayesian
+optimization baselines, ensemble surrogates, and evolutionary computation baselines
+(AdaLead, Tournament-GA) across combinatorially complete protein fitness landscapes
+from Caltech's SSMuLA benchmark using paired random seeds.
 """
 
 from __future__ import annotations
@@ -17,19 +18,21 @@ import argparse
 import time
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
 import torch
 
+from tobit_ge_bo.acquisition.evolutionary import PoolSequenceIndex
 from tobit_ge_bo.benchmark.runner import MethodSpec, run_single_campaign
 from tobit_ge_bo.data.assay_simulator import AssayConfig
-from tobit_ge_bo.data.landscapes import discover_processed_landscapes, load_landscape_csv
+from tobit_ge_bo.data.dms_loader import load_ssmula_with_plm
+from tobit_ge_bo.data.landscapes import discover_processed_landscapes
 
 
-def get_main_methods() -> List[MethodSpec]:
-    return [
+def get_main_methods(include_plm: bool = False) -> List[MethodSpec]:
+    methods = [
         MethodSpec(name="TobitGE-BO", model_kind="tobit_boxcox_gp", acquisition="latent_bucb", beta=2.0, fit_steps=50),
         MethodSpec(name="TobitGE-TS", model_kind="tobit_boxcox_gp", acquisition="latent_ts", beta=2.0, fit_steps=50),
         MethodSpec(name="StdGP-UCB", model_kind="std_gp", acquisition="ucb", beta=2.0, fit_steps=50),
@@ -38,16 +41,38 @@ def get_main_methods() -> List[MethodSpec]:
         MethodSpec(name="DNN-Ens-TS", model_kind="dnn", acquisition="ensemble_ts"),
         MethodSpec(name="RankMLP-UCB", model_kind="rank_mlp", acquisition="ucb", beta=2.0),
         MethodSpec(name="Boost-Ens-TS", model_kind="boosting", acquisition="ensemble_ts"),
+        MethodSpec(name="AdaLead", model_kind="dnn", acquisition="adalead"),
+        MethodSpec(name="Tournament-GA", model_kind="ga", acquisition="ga"),
         MethodSpec(name="Random", model_kind="random", acquisition="random"),
     ]
+    if include_plm:
+        methods = [
+            MethodSpec(
+                name="TobitGE-BO (ESM-2)",
+                model_kind="tobit_boxcox_gp",
+                acquisition="latent_bucb",
+                beta=2.0,
+                use_zero_shot_mean=True,
+                fit_steps=50,
+            ),
+            MethodSpec(
+                name="StdGP-UCB (ESM-2)",
+                model_kind="std_gp",
+                acquisition="ucb",
+                beta=2.0,
+                use_zero_shot_mean=True,
+                fit_steps=50,
+            ),
+            MethodSpec(name="ESM2-ZeroShot", model_kind="zeroshot_only", acquisition="greedy"),
+        ] + methods
+    return methods
 
 
-# Worker cache so each process loads & encodes a landscape only once
-_WORKER_CACHE: Dict[str, Tuple[np.ndarray, int, np.ndarray, List[str]]] = {}
+# Worker cache so each process loads, encodes, and indexes a landscape only once
+_WORKER_CACHE: Dict[str, Tuple[np.ndarray, np.ndarray, int, np.ndarray, List[str], Optional[np.ndarray], PoolSequenceIndex]] = {}
 
 
 def _run_worker(task: dict) -> dict:
-    # Crucial for CPU multiprocessing: avoid PyTorch/OpenMP thread oversubscription
     os.environ["OMP_NUM_THREADS"] = "1"
     os.environ["MKL_NUM_THREADS"] = "1"
     os.environ["LOKY_MAX_CPU_COUNT"] = "1"
@@ -56,25 +81,43 @@ def _run_worker(task: dict) -> dict:
     lname = task["landscape"]
     csv_path = task["csv_path"]
     encoding = task["encoding"]
+    plm_dir = task["plm_dir"]
     max_variants = task["max_variants"]
-    cache_key = f"{lname}|{encoding}|{max_variants}"
+    cache_key = f"{lname}|{encoding}|{plm_dir}|{max_variants}"
 
     if cache_key not in _WORKER_CACHE:
-        ls = load_landscape_csv(csv_path, name=lname, max_variants=max_variants, seed=0)
-        X, oh_dim = ls.encode(encoding=encoding)
-        _WORKER_CACHE[cache_key] = (X.astype(np.float32), oh_dim, ls.y_true, ls.seqs)
+        ls_seq, X_seq, oh_dim = load_ssmula_with_plm(
+            csv_path, name=lname, encoding=encoding, plm_cache_dir=None,
+            use_plm_embeddings=False, max_variants=max_variants, seed=0,
+        )
+        ls_plm, X_plm, _ = load_ssmula_with_plm(
+            csv_path, name=lname, encoding=encoding, plm_cache_dir=plm_dir,
+            use_plm_embeddings=True, max_variants=max_variants, seed=0,
+        )
+        p_idx = PoolSequenceIndex(ls_seq.seqs)
+        _WORKER_CACHE[cache_key] = (
+            X_seq.astype(np.float32),
+            X_plm.astype(np.float32),
+            oh_dim,
+            ls_seq.y_true,
+            ls_seq.seqs,
+            ls_plm.zs_scores,
+            p_idx,
+        )
 
-    X, oh_dim, y_true, seqs = _WORKER_CACHE[cache_key]
+    X_seq, X_plm, oh_dim, y_true, seqs, zs_scores, p_idx = _WORKER_CACHE[cache_key]
     spec: MethodSpec = task["spec"]
+    uses_plm = ("ESM" in spec.name) or (spec.model_kind == "zeroshot_only")
+    X_use = X_plm if uses_plm else X_seq
+    zs_use = zs_scores if uses_plm else None
+
     seed: int = task["seed"]
     n_init: int = task["n_init"]
-
-    # Deterministic shared initial library per (landscape, seed) for paired comparison
     init_rng = np.random.default_rng(10000 + seed)
     init_idx = init_rng.choice(len(y_true), size=min(n_init, len(y_true)), replace=False)
 
     res = run_single_campaign(
-        X_pool=X,
+        X_pool=X_use,
         oh_dim=oh_dim,
         y_true=y_true,
         seqs=seqs,
@@ -84,16 +127,19 @@ def _run_worker(task: dict) -> dict:
         n_rounds=task["n_rounds"],
         seed=seed,
         assay_cfg=task["assay_cfg"],
+        zs_pool=zs_use,
         init_indices=init_idx,
+        pool_index=p_idx,
     )
     res["landscape"] = lname
-    res["encoding"] = encoding
+    res["encoding"] = f"{encoding}+esm2" if uses_plm else encoding
     return res
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run main multi-landscape MLDE benchmark.")
     parser.add_argument("--data_dir", type=Path, default=Path("data/landscapes"))
+    parser.add_argument("--plm_dir", type=Path, default=Path("data/plm_features"))
     parser.add_argument("--out_dir", type=Path, default=Path("results/main_benchmark"))
     parser.add_argument("--landscapes", nargs="+", default=None, help="Specific landscape names to run")
     parser.add_argument("--encoding", type=str, default="onehot_georgiev")
@@ -109,13 +155,11 @@ def main() -> None:
     if not available:
         raise FileNotFoundError(f"No landscape CSVs found in {args.data_dir}. Run scripts/prepare_data.py first.")
 
-    if args.landscapes:
-        selected = {k: available[k] for k in args.landscapes if k in available}
-    else:
-        selected = available
+    selected = {k: available[k] for k in args.landscapes if k in available} if args.landscapes else available
+    has_all_plm = all((args.plm_dir / f"{k}_esm2.npz").exists() for k in selected)
 
-    print(f"[main_benchmark] Landscapes ({len(selected)}): {list(selected.keys())}")
-    methods = get_main_methods()
+    print(f"[main_benchmark] Landscapes ({len(selected)}): {list(selected.keys())} | PLM features detected: {has_all_plm}")
+    methods = get_main_methods(include_plm=has_all_plm)
     assay_cfg = AssayConfig(name="standard_lod0", lod=0.0, ceiling=None, noise_std=0.0)
 
     tasks = []
@@ -126,6 +170,7 @@ def main() -> None:
                     "landscape": lname,
                     "csv_path": str(csv_path),
                     "encoding": args.encoding,
+                    "plm_dir": str(args.plm_dir) if has_all_plm else None,
                     "max_variants": args.max_variants,
                     "spec": spec,
                     "seed": seed,
@@ -146,11 +191,9 @@ def main() -> None:
         for fut in as_completed(futs):
             res = fut.result()
             done += 1
-            if done % 25 == 0 or done == len(tasks):
-                elapsed = time.perf_counter() - t0
-                print(f"  Progress: {done}/{len(tasks)} ({elapsed:.1f}s elapsed)", flush=True)
+            if done % 30 == 0 or done == len(tasks):
+                print(f"  Progress: {done}/{len(tasks)} ({time.perf_counter() - t0:.1f}s elapsed)", flush=True)
 
-            # Expand per-round trajectory rows
             for r_idx, (n_ev, mx, t5, t10, dv) in enumerate(
                 zip(res["n_eval_traj"], res["max_traj"], res["top5_traj"], res["top10_traj"], res["div_traj"])
             ):
@@ -165,9 +208,7 @@ def main() -> None:
                     "top10_mean": t10,
                     "batch_diversity": dv,
                 })
-
-            summary_row = {k: v for k, v in res.items() if not isinstance(v, list)}
-            rows.append(summary_row)
+            rows.append({k: v for k, v in res.items() if not isinstance(v, list)})
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
     df_raw = pd.DataFrame(rows)
@@ -175,7 +216,6 @@ def main() -> None:
     df_raw.to_csv(args.out_dir / "raw_runs.csv", index=False)
     df_traj.to_csv(args.out_dir / "trajectories.csv", index=False)
 
-    # Aggregate summary per (landscape, method) and overall
     agg = (
         df_raw.groupby(["landscape", "method"], as_index=False)
         .agg(

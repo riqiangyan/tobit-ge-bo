@@ -26,7 +26,7 @@ import argparse
 import time
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
@@ -35,24 +35,37 @@ import torch
 from tobit_ge_bo.benchmark.metrics import compute_surrogate_metrics
 from tobit_ge_bo.benchmark.runner import MethodSpec, build_model_from_spec, run_single_campaign
 from tobit_ge_bo.data.assay_simulator import AssayConfig
+from tobit_ge_bo.data.dms_loader import load_ssmula_with_plm
 from tobit_ge_bo.data.landscapes import discover_processed_landscapes, load_landscape_csv
 from tobit_ge_bo.models.tobit_gp import WarpedTobitGP
 
 
-def get_ablation_methods() -> List[MethodSpec]:
-    return [
+def get_ablation_methods(include_plm: bool = False) -> List[MethodSpec]:
+    methods = [
         MethodSpec(name="1_StdGP_RBF_UCB", model_kind="std_gp", acquisition="ucb", beta=2.0, fit_steps=50),
         MethodSpec(name="2_CompGP_UCB", model_kind="comp_gp", acquisition="ucb", beta=2.0, fit_steps=50),
         MethodSpec(name="3_WarpedOnly_UCB", model_kind="warped_gp", acquisition="ucb", beta=2.0, fit_steps=50),
         MethodSpec(name="4_TobitOnly_UCB", model_kind="tobit_id_gp", acquisition="ucb", beta=2.0, fit_steps=50),
         MethodSpec(name="5_TobitBoxCox_UCB", model_kind="tobit_boxcox_gp", acquisition="ucb", beta=2.0, fit_steps=50),
         MethodSpec(name="6_TobitGE_Tanh_BUCB", model_kind="tobit_ge_gp", acquisition="latent_bucb", beta=2.0, fit_steps=50),
-        MethodSpec(name="7_TobitGE_BUCB_Full", model_kind="tobit_boxcox_gp", acquisition="latent_bucb", beta=2.0, fit_steps=50),
+        MethodSpec(name="7_TobitGE_BUCB_Seq", model_kind="tobit_boxcox_gp", acquisition="latent_bucb", beta=2.0, fit_steps=50),
         MethodSpec(name="8_TobitGE_TS", model_kind="tobit_boxcox_gp", acquisition="latent_ts", beta=2.0, fit_steps=50),
     ]
+    if include_plm:
+        methods.append(
+            MethodSpec(
+                name="9_TobitGE_ESM2_Full",
+                model_kind="tobit_boxcox_gp",
+                acquisition="latent_bucb",
+                beta=2.0,
+                use_zero_shot_mean=True,
+                fit_steps=50,
+            )
+        )
+    return methods
 
 
-_WORKER_CACHE: Dict[str, Tuple[np.ndarray, int, np.ndarray, List[str]]] = {}
+_WORKER_CACHE: Dict[str, Tuple[np.ndarray, np.ndarray, int, np.ndarray, List[str], Optional[np.ndarray]]] = {}
 
 
 def _run_worker(task: dict) -> dict:
@@ -64,29 +77,44 @@ def _run_worker(task: dict) -> dict:
     lname = task["landscape"]
     csv_path = task["csv_path"]
     encoding = task["encoding"]
-    cache_key = f"{lname}|{encoding}"
+    plm_dir = task.get("plm_dir")
+    cache_key = f"{lname}|{encoding}|{plm_dir}"
     if cache_key not in _WORKER_CACHE:
-        ls = load_landscape_csv(csv_path, name=lname)
-        X, oh_dim = ls.encode(encoding=encoding)
-        _WORKER_CACHE[cache_key] = (X.astype(np.float32), oh_dim, ls.y_true, ls.seqs)
+        ls_seq, X_seq, oh_dim = load_ssmula_with_plm(
+            csv_path, name=lname, encoding=encoding, plm_cache_dir=None, use_plm_embeddings=False
+        )
+        ls_plm, X_plm, _ = load_ssmula_with_plm(
+            csv_path, name=lname, encoding=encoding, plm_cache_dir=plm_dir, use_plm_embeddings=True
+        )
+        _WORKER_CACHE[cache_key] = (
+            X_seq.astype(np.float32),
+            X_plm.astype(np.float32),
+            oh_dim,
+            ls_seq.y_true,
+            ls_seq.seqs,
+            ls_plm.zs_scores,
+        )
 
-    X, oh_dim, y_true, seqs = _WORKER_CACHE[cache_key]
+    X_seq, X_plm, oh_dim, y_true, seqs, zs_scores = _WORKER_CACHE[cache_key]
+    spec: MethodSpec = task["spec"]
+    uses_plm = "ESM" in spec.name
     seed = task["seed"]
     n_init = task["n_init"]
     init_rng = np.random.default_rng(30000 + seed)
     init_idx = init_rng.choice(len(y_true), size=min(n_init, len(y_true)), replace=False)
 
     res = run_single_campaign(
-        X_pool=X,
+        X_pool=X_plm if uses_plm else X_seq,
         oh_dim=oh_dim,
         y_true=y_true,
         seqs=seqs,
-        spec=task["spec"],
+        spec=spec,
         n_init=n_init,
         batch_size=task["batch_size"],
         n_rounds=task["n_rounds"],
         seed=seed,
         assay_cfg=task["assay_cfg"],
+        zs_pool=zs_scores if uses_plm else None,
         init_indices=init_idx,
     )
     res["landscape"] = lname
@@ -170,6 +198,7 @@ def run_offline_diagnostic(
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run component ablations and offline diagnostics.")
     parser.add_argument("--data_dir", type=Path, default=Path("data/landscapes"))
+    parser.add_argument("--plm_dir", type=Path, default=Path("data/plm_features"))
     parser.add_argument("--out_dir", type=Path, default=Path("results/ablations"))
     parser.add_argument("--landscapes", nargs="+", required=True)
     parser.add_argument("--encoding", type=str, default="onehot_georgiev")
@@ -188,7 +217,8 @@ def main() -> None:
     run_offline_diagnostic(selected, args.out_dir, encoding=args.encoding, n_train=96, n_seeds=5)
 
     # 2. Online closed-loop component ablation
-    methods = get_ablation_methods()
+    has_plm = all((args.plm_dir / f"{k}_esm2.npz").exists() for k in selected)
+    methods = get_ablation_methods(include_plm=has_plm)
     assay_cfg = AssayConfig(name="standard_lod0", lod=0.0)
     tasks = []
     for lname, csv_path in selected.items():
@@ -198,6 +228,7 @@ def main() -> None:
                     "landscape": lname,
                     "csv_path": str(csv_path),
                     "encoding": args.encoding,
+                    "plm_dir": str(args.plm_dir) if has_plm else None,
                     "spec": spec,
                     "seed": seed,
                     "n_init": args.n_init,

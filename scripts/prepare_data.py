@@ -81,13 +81,22 @@ class HTTPRangeFile(io.RawIOBase):
 def extract_remote_scale2max(
     out_dir: Path,
     only: Optional[List[str]] = None,
+    fasta_dir: Optional[Path] = Path("data/fastas"),
 ) -> List[Path]:
-    """Stream only `scale2max/*.csv` landscapes directly from Zenodo via HTTP Range."""
+    """Stream `scale2max/*.csv` landscapes and wild-type `.fasta` files from Zenodo via HTTP Range."""
     out_dir.mkdir(parents=True, exist_ok=True)
+    if fasta_dir is not None:
+        fasta_dir.mkdir(parents=True, exist_ok=True)
     rf = HTTPRangeFile(ZENODO_URL)
     extracted: List[Path] = []
 
     with zipfile.ZipFile(rf, "r") as zf:
+        if fasta_dir is not None:
+            for info in zf.infolist():
+                if info.filename.lower().endswith(".fasta") and "__macosx" not in info.filename.lower():
+                    fa_target = fasta_dir / Path(info.filename).name
+                    if not fa_target.exists():
+                        fa_target.write_bytes(zf.read(info))
         members = [
             info for info in zf.infolist()
             if info.filename.lower().endswith(".csv")
@@ -118,13 +127,20 @@ def extract_remote_scale2max(
 def main() -> None:
     parser = argparse.ArgumentParser(description="Prepare SSMuLA protein fitness landscapes.")
     parser.add_argument("--out_dir", type=Path, default=Path("data/landscapes"))
+    parser.add_argument("--fasta_dir", type=Path, default=Path("data/fastas"))
+    parser.add_argument("--with_proteingym", action="store_true", help="Also download avGFP, AAV2, Pab1 full-length DMS datasets")
     parser.add_argument("--landscapes", nargs="+", default=None, help="Optional subset of landscape names")
     parser.add_argument("--skip_download", action="store_true")
     args = parser.parse_args()
 
     if not args.skip_download:
-        print(f"[prepare_data] Streaming scale2max landscapes from {ZENODO_URL} ...")
-        extract_remote_scale2max(args.out_dir, only=args.landscapes)
+        print(f"[prepare_data] Streaming scale2max landscapes & FASTAs from {ZENODO_URL} ...")
+        extract_remote_scale2max(args.out_dir, only=args.landscapes, fasta_dir=args.fasta_dir)
+        if args.with_proteingym:
+            from tobit_ge_bo.data.dms_loader import download_proteingym_files
+
+            print("[prepare_data] Downloading full-length ProteinGym DMS benchmarks (avGFP, AAV2, Pab1)...")
+            download_proteingym_files("data/proteingym", names=("avGFP", "AAV2", "Pab1"))
 
     csv_files = sorted(
         p for p in args.out_dir.glob("*.csv") if not p.name.startswith("landscape_summary")

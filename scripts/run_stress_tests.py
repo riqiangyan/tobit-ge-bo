@@ -18,15 +18,17 @@ import argparse
 import time
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
 import torch
 
+from tobit_ge_bo.acquisition.evolutionary import PoolSequenceIndex
 from tobit_ge_bo.benchmark.runner import MethodSpec, run_single_campaign
 from tobit_ge_bo.data.assay_simulator import AssayConfig
-from tobit_ge_bo.data.landscapes import discover_processed_landscapes, load_landscape_csv
+from tobit_ge_bo.data.dms_loader import load_ssmula_with_plm
+from tobit_ge_bo.data.landscapes import discover_processed_landscapes
 
 
 def get_stress_assays() -> List[AssayConfig]:
@@ -45,8 +47,8 @@ def get_stress_assays() -> List[AssayConfig]:
     ]
 
 
-def get_stress_methods(use_batch_kernel: bool) -> List[MethodSpec]:
-    return [
+def get_stress_methods(use_batch_kernel: bool, include_plm: bool = False) -> List[MethodSpec]:
+    methods = [
         MethodSpec(
             name="TobitGE-BO",
             model_kind="tobit_boxcox_gp",
@@ -60,11 +62,26 @@ def get_stress_methods(use_batch_kernel: bool) -> List[MethodSpec]:
         MethodSpec(name="DNN-Ens-TS", model_kind="dnn", acquisition="ensemble_ts"),
         MethodSpec(name="RankMLP-UCB", model_kind="rank_mlp", acquisition="ucb", beta=2.0),
         MethodSpec(name="Boost-Ens-TS", model_kind="boosting", acquisition="ensemble_ts"),
+        MethodSpec(name="AdaLead", model_kind="dnn", acquisition="adalead"),
+        MethodSpec(name="Tournament-GA", model_kind="ga", acquisition="ga"),
         MethodSpec(name="Random", model_kind="random", acquisition="random"),
     ]
+    if include_plm:
+        methods = [
+            MethodSpec(
+                name="TobitGE-BO (ESM-2)",
+                model_kind="tobit_boxcox_gp",
+                acquisition="latent_bucb",
+                beta=2.0,
+                use_zero_shot_mean=True,
+                use_batch_kernel=use_batch_kernel,
+                fit_steps=50,
+            )
+        ] + methods
+    return methods
 
 
-_WORKER_CACHE: Dict[str, Tuple[np.ndarray, int, np.ndarray, List[str]]] = {}
+_WORKER_CACHE: Dict[str, Tuple[np.ndarray, np.ndarray, int, np.ndarray, List[str], Optional[np.ndarray], PoolSequenceIndex]] = {}
 
 
 def _run_worker(task: dict) -> dict:
@@ -76,30 +93,48 @@ def _run_worker(task: dict) -> dict:
     lname = task["landscape"]
     csv_path = task["csv_path"]
     encoding = task["encoding"]
-    cache_key = f"{lname}|{encoding}"
+    plm_dir = task.get("plm_dir")
+    cache_key = f"{lname}|{encoding}|{plm_dir}"
     if cache_key not in _WORKER_CACHE:
-        ls = load_landscape_csv(csv_path, name=lname)
-        X, oh_dim = ls.encode(encoding=encoding)
-        _WORKER_CACHE[cache_key] = (X.astype(np.float32), oh_dim, ls.y_true, ls.seqs)
+        ls_seq, X_seq, oh_dim = load_ssmula_with_plm(
+            csv_path, name=lname, encoding=encoding, plm_cache_dir=None, use_plm_embeddings=False
+        )
+        ls_plm, X_plm, _ = load_ssmula_with_plm(
+            csv_path, name=lname, encoding=encoding, plm_cache_dir=plm_dir, use_plm_embeddings=True
+        )
+        p_idx = PoolSequenceIndex(ls_seq.seqs)
+        _WORKER_CACHE[cache_key] = (
+            X_seq.astype(np.float32),
+            X_plm.astype(np.float32),
+            oh_dim,
+            ls_seq.y_true,
+            ls_seq.seqs,
+            ls_plm.zs_scores,
+            p_idx,
+        )
 
-    X, oh_dim, y_true, seqs = _WORKER_CACHE[cache_key]
+    X_seq, X_plm, oh_dim, y_true, seqs, zs_scores, p_idx = _WORKER_CACHE[cache_key]
+    spec: MethodSpec = task["spec"]
+    uses_plm = "ESM" in spec.name
     seed = task["seed"]
     n_init = task["n_init"]
     init_rng = np.random.default_rng(20000 + seed)
     init_idx = init_rng.choice(len(y_true), size=min(n_init, len(y_true)), replace=False)
 
     res = run_single_campaign(
-        X_pool=X,
+        X_pool=X_plm if uses_plm else X_seq,
         oh_dim=oh_dim,
         y_true=y_true,
         seqs=seqs,
-        spec=task["spec"],
+        spec=spec,
         n_init=n_init,
         batch_size=task["batch_size"],
         n_rounds=task["n_rounds"],
         seed=seed,
         assay_cfg=task["assay_cfg"],
+        zs_pool=zs_scores if uses_plm else None,
         init_indices=init_idx,
+        pool_index=p_idx,
     )
     res["landscape"] = lname
     return res
@@ -108,6 +143,7 @@ def _run_worker(task: dict) -> dict:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run wet-lab assay stress tests.")
     parser.add_argument("--data_dir", type=Path, default=Path("data/landscapes"))
+    parser.add_argument("--plm_dir", type=Path, default=Path("data/plm_features"))
     parser.add_argument("--out_dir", type=Path, default=Path("results/stress_tests"))
     parser.add_argument("--landscapes", nargs="+", required=True)
     parser.add_argument("--encoding", type=str, default="onehot_georgiev")
@@ -120,12 +156,13 @@ def main() -> None:
 
     available = discover_processed_landscapes(args.data_dir)
     selected = {k: available[k] for k in args.landscapes if k in available}
+    has_plm = all((args.plm_dir / f"{k}_esm2.npz").exists() for k in selected)
     assays = get_stress_assays()
 
     tasks = []
     for assay_cfg in assays:
         use_bk = assay_cfg.batch_shift_std > 0 or assay_cfg.batch_scale_std > 0
-        methods = get_stress_methods(use_batch_kernel=use_bk)
+        methods = get_stress_methods(use_batch_kernel=use_bk, include_plm=has_plm)
         for lname, csv_path in selected.items():
             for seed in range(args.n_seeds):
                 for spec in methods:
@@ -133,6 +170,7 @@ def main() -> None:
                         "landscape": lname,
                         "csv_path": str(csv_path),
                         "encoding": args.encoding,
+                        "plm_dir": str(args.plm_dir) if has_plm else None,
                         "spec": spec,
                         "seed": seed,
                         "n_init": args.n_init,

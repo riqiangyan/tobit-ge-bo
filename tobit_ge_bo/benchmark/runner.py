@@ -8,6 +8,11 @@ from typing import Callable, Dict, List, Optional, Sequence
 
 import numpy as np
 
+from tobit_ge_bo.acquisition.evolutionary import (
+    PoolSequenceIndex,
+    select_batch_adalead,
+    select_batch_genetic_algorithm,
+)
 from tobit_ge_bo.acquisition.strategies import select_batch
 from tobit_ge_bo.data.assay_simulator import AssayConfig, AssaySimulator
 from tobit_ge_bo.models.baselines import (
@@ -47,7 +52,7 @@ def build_model_from_spec(
     lod = assay_cfg.lod
     ceil = assay_cfg.ceiling
 
-    if kind == "random":
+    if kind in ("random", "ga", "genetic"):
         return None
     if kind == "tobit_ge_gp":
         return WarpedTobitGP(
@@ -160,6 +165,7 @@ def run_single_campaign(
     assay_cfg: Optional[AssayConfig] = None,
     zs_pool: Optional[np.ndarray] = None,
     init_indices: Optional[np.ndarray] = None,
+    pool_index: Optional[PoolSequenceIndex] = None,
 ) -> Dict[str, object]:
     """Run one reproducible multi-round closed-loop ALDE campaign.
 
@@ -204,6 +210,24 @@ def run_single_campaign(
                 strategy="random",
                 rng=rng,
             )
+        elif spec.model_kind in ("ga", "genetic") or spec.acquisition.lower() == "ga":
+            if pool_index is None:
+                pool_index = PoolSequenceIndex(seqs)
+            next_idx = select_batch_genetic_algorithm(
+                pool_index=pool_index,
+                train_idx=train_idx,
+                train_y=train_y,
+                seen_mask=seen_mask,
+                batch_size=batch_size,
+                rng=rng,
+            )
+        elif spec.model_kind == "zeroshot_only":
+            # Pure zero-shot ranking baseline (no supervised learning)
+            if zs_pool is None:
+                raise ValueError("zs_pool is required for zeroshot_only baseline.")
+            unseen_u = np.flatnonzero(~seen_mask)
+            top_u = unseen_u[np.argsort(-zs_pool[unseen_u])[:batch_size]]
+            next_idx = top_u
         else:
             model = build_model_from_spec(
                 spec=spec,
@@ -224,23 +248,38 @@ def run_single_campaign(
             else:
                 model.fit(X_train, train_y, batch_ids=train_b, zs=zs_train)
 
-            # Best latent value so far (for EI)
-            best_lat = None
-            if spec.acquisition.lower() == "ei":
-                mu_tr, _ = model.predict_latent(X_train, zs_cand=zs_train if spec.use_zero_shot_mean else None)
-                best_lat = float(np.max(mu_tr))
+            if spec.acquisition.lower() == "adalead":
+                if pool_index is None:
+                    pool_index = PoolSequenceIndex(seqs)
+                next_idx = select_batch_adalead(
+                    model=model,
+                    X_pool=X_pool,
+                    pool_index=pool_index,
+                    train_idx=train_idx,
+                    train_y=train_y,
+                    seen_mask=seen_mask,
+                    batch_size=batch_size,
+                    rng=rng,
+                    zs_pool=zs_pool if spec.use_zero_shot_mean else None,
+                )
+            else:
+                # Best latent value so far (for EI)
+                best_lat = None
+                if spec.acquisition.lower() == "ei":
+                    mu_tr, _ = model.predict_latent(X_train, zs_cand=zs_train if spec.use_zero_shot_mean else None)
+                    best_lat = float(np.max(mu_tr))
 
-            next_idx = select_batch(
-                model=model,
-                X_pool=X_pool,
-                seen_mask=seen_mask,
-                batch_size=batch_size,
-                strategy=spec.acquisition,
-                beta=spec.beta,
-                zs_pool=zs_pool if spec.use_zero_shot_mean else None,
-                rng=rng,
-                best_latent=best_lat,
-            )
+                next_idx = select_batch(
+                    model=model,
+                    X_pool=X_pool,
+                    seen_mask=seen_mask,
+                    batch_size=batch_size,
+                    strategy=spec.acquisition,
+                    beta=spec.beta,
+                    zs_pool=zs_pool if spec.use_zero_shot_mean else None,
+                    rng=rng,
+                    best_latent=best_lat,
+                )
 
         seen_mask[next_idx] = True
         queried_by_round.append(next_idx)

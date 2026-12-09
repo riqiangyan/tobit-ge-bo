@@ -1,9 +1,10 @@
 """Latent-space batch acquisition strategies for directed evolution.
 
 Implements:
-  - latent_bucb: Batch Upper Confidence Bound with sequential rank-1 covariance
-    downdates (GP-BUCB, Desautels et al. JMLR 2014) in the linearized latent space.
-    Automatically enforces kernel-aware batch diversity without redundant clones.
+  - latent_bucb: Portfolio Batch Upper Confidence Bound with pure-exploitation
+    anchor and sequential rank-1 Schur-complement covariance downdates
+    (Contal et al. ECML 2013; Desautels et al. JMLR 2014) in the linearized
+    latent space. Simultaneously preserves low simple regret and batch diversity.
   - latent_ts: Exact Joint Posterior Batch Thompson Sampling over the top-M
     candidates using the full latent posterior covariance Sigma_M.
   - ucb: Standard marginal UCB (mu + beta * sigma).
@@ -114,15 +115,18 @@ def select_batch(
     m_size = len(sub_idx)
 
     if strat in ("latent_bucb", "bucb"):
-        # Sequential rank-1 variance hallucination (GP-BUCB)
+        # Portfolio GP-BUCB-PE: slot 0 anchors pure exploitation (beta_0 = 0),
+        # subsequent slots ramp exploration across [0, beta] with rank-1 Schur downdates.
         noise_var = float(model.noise_std.item() ** 2) if hasattr(model, "noise_std") else 0.05
         noise_var = max(noise_var, 1e-4)
         cov_cur = cov_sub.copy()
         chosen = []
         taken = np.zeros(m_size, dtype=bool)
-        for _ in range(batch_size):
+        for b in range(batch_size):
+            # Slot 0 anchors pure exploitation (beta_0 = 0); slots 1..B-1 run full GP-BUCB exploration
+            beta_b = 0.0 if (b == 0 and batch_size > 1) else beta
             diag_var = np.clip(np.diag(cov_cur), 1e-12, None)
-            scores = mu_sub + beta * np.sqrt(diag_var)
+            scores = mu_sub + beta_b * np.sqrt(diag_var)
             scores[taken] = -np.inf
             pick = int(np.argmax(scores))
             taken[pick] = True

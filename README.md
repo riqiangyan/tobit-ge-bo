@@ -8,6 +8,10 @@
 
 > Probabilistic surrogate modeling and batch Bayesian optimization for protein directed evolution under severe zero-inflation, assay censoring (LOD and ceiling saturation), global epistasis, and multi-round batch drift—supporting both pretrained **ESM-2 (650M)** priors/embeddings and zero-GPU physicochemical sequence encodings.
 
+<p align="center">
+  <img src="results/figures/fig0_workflow_overview.png" width="100%" alt="Overview of the TobitGE-BO closed-loop directed evolution framework"/>
+</p>
+
 ---
 
 ## Motivation
@@ -115,11 +119,11 @@ tobit-ge-bo/
 │   ├── acquisition/            # strategies.py (GP-BUCB-PE, Joint TS), evolutionary.py (AdaLead, GA)
 │   ├── data/                   # landscapes.py, dms_loader.py (ProteinGym), plm_extractor.py (ESM-2), encodings.py
 │   └── benchmark/              # runner.py, metrics.py
-├── scripts/                    # prepare_data, main/proteingym/stress/ablation/sensitivity runners, generate_figures
+├── scripts/                    # prepare_data, main/proteingym/stress/ablation/sensitivity runners, figure generators
 ├── colab/                      # One-click GPU reproduction notebook (ESM-2 650M + full benchmark suite)
 ├── tests/                      # 19 unit tests verifying mathematical properties & end-to-end pipelines
 ├── docs/technical_report.md    # Extended mathematical derivations, tables & mechanistic discussion
-└── results/                    # Benchmark CSVs & 7 publication-grade 300 DPI figures (PNG + PDF)
+└── results/                    # Benchmark CSVs & 8 publication-grade 300 DPI figures (PNG + PDF)
 ```
 
 ---

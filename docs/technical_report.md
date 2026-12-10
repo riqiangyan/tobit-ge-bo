@@ -50,6 +50,8 @@ Two structural properties motivate our formulation:
 
 ## 2. Mathematical Formulation
 
+![Overview of the TobitGE-BO closed-loop directed evolution framework](../results/figures/fig0_workflow_overview.png)
+
 ### 2.1 Multimodal ESM-2 Prior Mean & Epistatic Composite Kernel
 
 We place a GP prior over latent biophysical fitness $`f(x) \in \mathbb{R}`$:

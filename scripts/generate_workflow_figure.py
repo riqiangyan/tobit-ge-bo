@@ -221,51 +221,52 @@ def build_workflow_figure():
     # =========================================================================
     # PANEL (b) TOP-RIGHT: Exact Censored Readouts <-> Canonical Warping + Tobit Laplace
     # =========================================================================
-    c_L, c_U = 0.14, 0.72
-    lam_demo, del_demo = 0.25, 0.05
+    c_L, c_U = 0.14, 0.66
+    lam_demo, del_demo = 0.28, 0.05
     tau_L = float(canonical_boxcox(np.array([c_L]), lam_demo, del_demo)[0])
     tau_U = float(canonical_boxcox(np.array([c_U]), lam_demo, del_demo)[0])
 
     # --- Plot 1: Mathematically Exact Censored Assay Readouts ---
     ax_obs = add_inset(col2_x + 0.56, row1_y + 1.54, 2.04, 1.10)
     rng = np.random.default_rng(19)
-    fg = np.linspace(-0.22, 1.16, 240)
-    y_true = np.where(fg <= 0.0, 0.0, inv_canonical_boxcox(np.clip(fg, 0.0, 1.16), lam_demo, del_demo))
-    y_clip = np.clip(y_true, c_L, c_U)
+    fg = np.linspace(-0.22, 1.06, 240)
+    y_true = np.where(fg <= 0.0, 0.0, inv_canonical_boxcox(np.clip(fg, 0.0, 1.06), lam_demo, del_demo))
 
     ax_obs.axhspan(0.0, c_L, color=RED_LT, alpha=0.95, zorder=1)
     ax_obs.axhspan(c_U, 1.06, color=AMBER_LT, alpha=0.95, zorder=1)
     ax_obs.axhline(c_L, color=RED, ls="--", lw=0.85, zorder=3)
     ax_obs.axhline(c_U, color=AMBER, ls="--", lw=0.85, zorder=3)
+    # Uncensored underlying inverse global-epistasis curve (dotted across full latent domain)
     ax_obs.plot(fg, y_true, color="#9CA3AF", ls=":", lw=1.0, zorder=2)
-    ax_obs.plot(fg, y_clip, color=INK, lw=1.2, zorder=3)
+    # Observed active + ceiling-saturated curve (no solid wall above red background dots on left!)
+    mask_active_ceil = fg >= tau_L
+    ax_obs.plot(fg[mask_active_ceil], np.minimum(y_true[mask_active_ceil], c_U), color=INK, lw=1.2, zorder=3)
 
-    # Realistic left-censored dead variants (natural scatter in [0.02, c_L] + points on c_L)
-    f_L = np.array([-0.17, -0.11, -0.05, 0.02, 0.09, 0.15, 0.22, 0.29])
-    y_L = np.array([0.04, 0.08, 0.03, 0.11, 0.06, 0.14, 0.09, 0.14])
+    # Left-censored dead/background variants strictly inside y <= c_L (adaptive floor + LOD)
+    f_L = np.array([-0.17, -0.11, -0.05, 0.02, 0.09, 0.16, 0.23, 0.30])
+    y_L = np.array([0.04, 0.08, 0.03, 0.10, 0.05, 0.13, 0.08, 0.135])
     ax_obs.scatter(f_L, y_L, s=13, color=RED, edgecolor="#FFFFFF", lw=0.25, zorder=6)
 
-    # Realistic non-uniform active observations around convex inverse curve
-    f_O = np.array([0.39, 0.46, 0.52, 0.61, 0.67, 0.74, 0.80, 0.85])
-    y_O = np.clip(inv_canonical_boxcox(f_O + rng.normal(0, 0.028, len(f_O)), lam_demo, del_demo), c_L + 0.03, c_U - 0.03)
+    # Active uncensored observations scattered around exact convex inverse curve in (c_L, c_U)
+    f_O = np.array([0.39, 0.45, 0.51, 0.58, 0.64, 0.70, 0.75, 0.80])
+    y_O = np.clip(inv_canonical_boxcox(f_O + rng.normal(0, 0.026, len(f_O)), lam_demo, del_demo), c_L + 0.03, c_U - 0.03)
     ax_obs.scatter(f_O, y_O, s=15, color=BLUE, edgecolor="#FFFFFF", lw=0.35, zorder=6)
 
-    # Mathematically exact right-censored ceiling points:
-    # Unobserved y* > c_U (open gray circles on dotted curve) projecting DOWN onto filled triangles ON y = c_U!
-    f_U = np.array([0.93, 1.00, 1.07])
-    y_U_true = np.clip(inv_canonical_boxcox(f_U, lam_demo, del_demo), c_U + 0.08, 0.98)
-    ax_obs.scatter(f_U, y_U_true, s=12, facecolors="#FFFFFF", edgecolors="#6B7280", lw=0.75, zorder=5)
+    # Right-censored ceiling points: ALL 3 open gray circles sit EXACTLY ON y_true(f) > c_U
+    # and project cleanly down via dotted drop lines onto downward triangles ON y = c_U (no double arrowhead!)
+    f_U = np.array([0.87, 0.93, 0.99])
+    y_U_true = inv_canonical_boxcox(f_U, lam_demo, del_demo)
+    ax_obs.scatter(f_U, y_U_true, s=13, facecolors="#FFFFFF", edgecolors="#6B7280", lw=0.8, zorder=6)
     for xu, yu in zip(f_U, y_U_true):
-        ax_obs.annotate("", xy=(xu, c_U + 0.015), xytext=(xu, yu - 0.025),
-                        arrowprops=dict(arrowstyle="->", color=AMBER, lw=0.75, ls=":", shrinkA=0, shrinkB=0))
-    ax_obs.scatter(f_U, np.full(len(f_U), c_U), s=19, color=AMBER, marker="v", edgecolor="#FFFFFF", lw=0.3, zorder=7)
+        ax_obs.plot([xu, xu], [c_U + 0.02, yu - 0.025], color=AMBER, ls=":", lw=1.0, zorder=5)
+    ax_obs.scatter(f_U, np.full(len(f_U), c_U), s=20, color=AMBER, marker="v", edgecolor="#FFFFFF", lw=0.3, zorder=7)
 
-    # Clean, strictly unambiguous region labels INSIDE their own zones!
-    ax_obs.text(-0.18, 0.86, r"Ceiling $\mathcal{U}$ ($y = c_U$)", fontsize=6.4, color=AMBER, fontweight="bold")
+    # Region labels strictly inside their own zones and matching Section IV.C (y >= c_U, y <= c_L)
+    ax_obs.text(-0.18, 0.84, r"Ceiling $\mathcal{U}$ ($y \geq c_U$)", fontsize=6.4, color=AMBER, fontweight="bold")
     ax_obs.text(0.42, 0.045, r"Dead $\mathcal{L}$ ($y \leq c_L$)", fontsize=6.4, color=RED, fontweight="bold")
-    ax_obs.text(0.08, 0.45, r"Active $\mathcal{O}$", fontsize=6.7, color=BLUE, fontweight="bold")
+    ax_obs.text(0.06, 0.43, r"Active $\mathcal{O}$", fontsize=6.7, color=BLUE, fontweight="bold")
 
-    ax_obs.set_xlim(-0.22, 1.16)
+    ax_obs.set_xlim(-0.22, 1.06)
     ax_obs.set_ylim(-0.01, 1.06)
     ax_obs.set_xticks([])
     ax_obs.set_yticks([c_L, c_U])
@@ -281,27 +282,25 @@ def build_workflow_figure():
     ax.text(col2_x + 3.08, row1_y + 2.20, r"$\tilde{w}_\psi(y)$", fontsize=8.8, color=RED, ha="center", va="bottom")
     ax.text(col2_x + 3.08, row1_y + 1.96, "Linearize", fontsize=6.5, color=SUB, ha="center", va="top")
 
-    # --- Plot 2: Exact Matching Canonical Box-Cox Map (near-square!) ---
+    # --- Plot 2: Exact 1-to-1 Matching Canonical Box-Cox Map (single bijective curve!) ---
     ax_w = add_inset(col2_x + 3.92, row1_y + 1.54, 1.66, 1.10)
     yg = np.linspace(0.0, 1.0, 200)
     w1 = canonical_boxcox(yg, lam_demo, del_demo)
-    w2 = canonical_boxcox(yg, 0.56, 0.10)
 
     ax_w.plot([0, 1], [0, 1], color="#9CA3AF", ls="--", lw=0.85)
-    ax_w.plot(yg, w2, color=AMBER, lw=1.0, alpha=0.8)
-    ax_w.plot(yg, w1, color=RED, lw=1.7)
+    ax_w.plot(yg, w1, color=RED, lw=1.75)
 
     ax_w.plot([c_L, c_L], [0, tau_L], color=RED, ls=":", lw=0.85)
     ax_w.plot([0, c_L], [tau_L, tau_L], color=RED, ls=":", lw=0.85)
-    ax_w.scatter([c_L], [tau_L], s=14, color=RED, zorder=6)
+    ax_w.scatter([c_L], [tau_L], s=15, color=RED, zorder=6)
 
     ax_w.plot([c_U, c_U], [0, tau_U], color=AMBER, ls=":", lw=0.85)
     ax_w.plot([0, c_U], [tau_U, tau_U], color=AMBER, ls=":", lw=0.85)
-    ax_w.scatter([c_U], [tau_U], s=14, color=AMBER, marker="v", zorder=6)
+    ax_w.scatter([c_U], [tau_U], s=15, color=AMBER, marker="v", zorder=6)
     ax_w.scatter([0, 1], [0, 1], s=14, color=INK, zorder=7)
 
-    ax_w.text(0.43, 0.35, "Identity", fontsize=6.2, color="#6B7280", rotation=33)
-    ax_w.text(0.22, 0.08, r"$\tilde{w}_\psi:[0,1]\!\to\![0,1]$", fontsize=6.4, color=RED, zorder=8,
+    ax_w.text(0.42, 0.34, "Identity", fontsize=6.2, color="#6B7280", rotation=32)
+    ax_w.text(0.20, 0.08, r"$\tilde{w}_\psi:[0,1]\!\to\![0,1]$", fontsize=6.4, color=RED, zorder=8,
               bbox=dict(boxstyle="square,pad=0.10", facecolor="#FFFFFF", edgecolor="none", alpha=0.9))
 
     ax_w.set_xlim(-0.03, 1.05)
@@ -347,11 +346,11 @@ def build_workflow_figure():
     ax.text(lp_x + 0.09, lp_y + 0.81, "Laplace MAP & Implicit Autodiff",
             fontsize=7.5, fontweight="bold", color=RED, ha="left", va="center", zorder=4)
     ax.text(lp_x + 0.09, lp_y + 0.57,
-            r"Concave: $-\nabla^2\Psi=K_\theta^{-1}+W\succ 0$ (7–9 Newton)",
-            fontsize=6.9, color=INK, ha="left", va="center", zorder=4)
+            r"Concave: $-\nabla^2\Psi=K_\theta^{-1}+\mathrm{diag}(W)\succ 0$",
+            fontsize=6.8, color=INK, ha="left", va="center", zorder=4)
     ax.text(lp_x + 0.09, lp_y + 0.35,
-            r"1-step grad: $\partial f_1/\partial\eta=d\hat{f}^*/d\eta$ + CF tails",
-            fontsize=7.0, color=INK, ha="left", va="center", zorder=4)
+            r"Damped Newton (7–9) + $\partial f_1/\partial\eta=d\hat{f}^*/d\eta$ + CF",
+            fontsize=6.6, color=INK, ha="left", va="center", zorder=4)
     ax.text(lp_x + 0.09, lp_y + 0.13,
             r"Batch drift $\sigma_{\mathrm{batch}}^2$ projected out at prediction",
             fontsize=6.7, color=SUB, ha="left", va="center", zorder=4)
@@ -380,7 +379,7 @@ def build_workflow_figure():
     beta_plot = 1.55  # EXACT same beta used for BOTH selection AND curve plotting!
 
     K0 = (sig0[:, None] * sig0[None, :]) * np.exp(-0.5 * ((xg[:, None] - xg[None, :]) / 0.72) ** 2)
-    sn2 = 0.0025  # small noise so rank-1 Schur variance pinch is unmistakable!
+    sn2 = 0.0012  # small latent noise so rank-1 Schur pinch onto mu(x) is crisp!
 
     # Step 0 (b=0): Pure exploitation anchor beta_0 = 0 -> argmax mu
     i0 = int(np.argmax(mu))
@@ -403,34 +402,34 @@ def build_workflow_figure():
     sig3 = np.sqrt(np.clip(np.diag(K3), 1e-8, None))
 
     # Plot strictly consistent curves:
-    # 1) Initial UCB^(0) light band (dashed upper rim shows where naive UCB would double-pick x_0)
+    # 1) Initial UCB^(0) light band (dashed upper rim shows why naive UCB would re-pick around x_0)
     ax_acq.fill_between(xg, mu - beta_plot * sig0, mu + beta_plot * sig0,
-                        color="#EEF2F6", alpha=1.0, zorder=1, label=r"Initial $\mu \pm \beta\sigma^{(0)}$")
+                        color="#EEF2F6", alpha=1.0, zorder=1, label=r"Initial $\mu_* \pm \beta\sigma^{(0)}$")
     ax_acq.plot(xg, mu + beta_plot * sig0, color="#94A3B8", ls="--", lw=0.85, zorder=2)
 
-    # 2) Post b=0 downdate upper rim (UCB^(1)) where b=1 is strictly selected!
-    ax_acq.plot(xg, ucb1, color=AMBER, ls="-", lw=1.05, alpha=0.85, zorder=4, label=r"$\mathrm{UCB}^{(1)}$ after $b\!=\!0$")
+    # 2) Post b=0 downdate upper rim (UCB^(1)) where b=1 is strictly selected
+    ax_acq.plot(xg, ucb1, color=AMBER, ls="-", lw=1.05, alpha=0.88, zorder=4, label=r"$\mathrm{UCB}^{(1)}$ after $b\!=\!0$")
 
-    # 3) Post b=0,1 downdate upper rim (UCB^(2)) where b=2 is strictly selected!
-    ax_acq.plot(xg, ucb2, color=TEAL, ls="-.", lw=1.05, alpha=0.90, zorder=5, label=r"$\mathrm{UCB}^{(2)}$ after $b\!=\!1$")
+    # 3) Post b=0,1 downdate upper rim (UCB^(2)) where b=2 is strictly selected (draw cleanly over right & middle)
+    ax_acq.plot(xg, ucb2, color=TEAL, ls=(0, (3.2, 1.8)), lw=1.1, alpha=0.92, zorder=5, label=r"$\mathrm{UCB}^{(2)}$ after $b\!=\!1$")
 
     # 4) Final post-downdate posterior band mu +/- beta*sig3 pinching tightly at ALL THREE selected points!
     ax_acq.fill_between(xg, mu - beta_plot * sig3, mu + beta_plot * sig3,
-                        color="#BDD4E7", alpha=0.72, zorder=3, label=r"Collapsed $\mu \pm \beta\sigma^{(3)}$")
+                        color="#BDD4E7", alpha=0.72, zorder=3, label=r"Collapsed $\mu_* \pm \beta\sigma^{(3)}$")
 
-    # 5) Latent mean curve mu(x)
-    ax_acq.plot(xg, mu, color=BLUE, lw=1.65, zorder=6)
+    # 5) Latent mean curve mu_*(x) (explicitly included in legend!)
+    ax_acq.plot(xg, mu, color=BLUE, lw=1.65, zorder=6, label=r"Latent mean $\mu_*(x)$")
 
-    # Vertical dotted drop guides linking selected UCB points (b=1, b=2) to their collapsed waists on mu(x)
-    ax_acq.plot([xg[i1], xg[i1]], [mu[i1], ucb1[i1]], color=AMBER, ls=":", lw=0.8, zorder=5)
-    ax_acq.plot([xg[i2], xg[i2]], [mu[i2], ucb2[i2]], color=TEAL, ls=":", lw=0.8, zorder=5)
+    # Vertical dotted drop guides linking selected UCB points (b=1, b=2) down to their collapsed waists on mu(x)
+    ax_acq.plot([xg[i1], xg[i1]], [mu[i1], ucb1[i1]], color=AMBER, ls=":", lw=0.85, zorder=5)
+    ax_acq.plot([xg[i2], xg[i2]], [mu[i2], ucb2[i2]], color=TEAL, ls=":", lw=0.85, zorder=5)
 
     # Exact markers strictly ON their selecting curves!
     ax_acq.scatter([xg[i0]], [mu[i0]], s=58, marker="*", color=RED, edgecolor="#FFFFFF", lw=0.35, zorder=9)
     ax_acq.scatter([xg[i1]], [ucb1[i1]], s=28, marker="o", color=AMBER, edgecolor="#FFFFFF", lw=0.45, zorder=9)
     ax_acq.scatter([xg[i2]], [ucb2[i2]], s=26, marker="D", color=TEAL, edgecolor="#FFFFFF", lw=0.45, zorder=9)
 
-    ax_acq.annotate(r"$b=0$ ($\beta_0=0$)", xy=(xg[i0], mu[i0] + 0.03), xytext=(0.22, 1.07),
+    ax_acq.annotate(r"$b=0$ ($\beta_0=0$)", xy=(xg[i0] - 0.05, mu[i0] + 0.03), xytext=(0.14, 1.07),
                     fontsize=6.5, fontweight="bold", color=RED,
                     arrowprops=dict(arrowstyle="->", color=RED, lw=0.8, shrinkA=0, shrinkB=2))
     ax_acq.annotate(r"$b=1$", xy=(xg[i1], ucb1[i1] + 0.02), xytext=(8.25, 1.06),
@@ -441,11 +440,11 @@ def build_workflow_figure():
                     arrowprops=dict(arrowstyle="->", color=TEAL, lw=0.8, shrinkA=0, shrinkB=2))
 
     ax_acq.legend(loc="lower center", ncol=2, frameon=True, facecolor="#FFFFFF", framealpha=0.92,
-                  edgecolor="none", fontsize=5.65, handlelength=1.25, columnspacing=0.75,
-                  borderpad=0.22, labelspacing=0.18)
+                  edgecolor="none", fontsize=5.35, handlelength=1.25, columnspacing=0.65,
+                  borderpad=0.20, labelspacing=0.14)
 
     ax_acq.set_xlim(0.0, 10.0)
-    ax_acq.set_ylim(-0.56, 1.24)
+    ax_acq.set_ylim(-0.62, 1.24)
     ax_acq.set_xticks([])
     ax_acq.set_yticks([])
     ax_acq.set_xlabel(r"Unseen pool $\mathcal{U}_{r-1}=\mathcal{X}\setminus\mathcal{D}_{r-1}$ (top-$M$ shortlist)",
@@ -467,8 +466,8 @@ def build_workflow_figure():
             r"2. Slots $b=1\ldots B\!-\!1$: $\beta_b=\beta$",
             fontsize=7.0, color=INK, ha="left", va="center", zorder=4)
     ax.text(ac_x + ac_w / 2.0, ac_y + 1.23,
-            r"$i^*_b = \arg\max_i\left(\mu_i + \beta_b\sqrt{\Sigma^{(b)}_{ii}}\right)$",
-            fontsize=7.3, color=INK, ha="center", va="center", zorder=4)
+            r"$i^*_b = \arg\max_{i\notin\mathcal{B}_r}\left(\mu_i + \beta_b\sqrt{\Sigma^{(b)}_{ii}}\right)$",
+            fontsize=7.1, color=INK, ha="center", va="center", zorder=4)
     ax.text(ac_x + ac_w / 2.0, ac_y + 0.72,
             r"$\Sigma^{(b+1)} = \Sigma^{(b)} - \frac{\Sigma^{(b)}_{:,i^*_b}(\Sigma^{(b)}_{:,i^*_b})^\top}{\Sigma^{(b)}_{i^*_b,i^*_b} + \sigma_n^2}$",
             fontsize=8.0, color=INK, ha="center", va="center", zorder=4)
@@ -515,7 +514,7 @@ def build_workflow_figure():
     ax.text(up_x + 0.10, up_y + 0.81, "DBTL Library Update",
             fontsize=7.6, fontweight="bold", color=RED, ha="left", va="center", zorder=4)
     ax.text(up_x + up_w / 2.0, up_y + 0.49,
-            r"$\mathcal{D}_r \leftarrow \mathcal{D}_{r-1} \cup \{(x_i, y_i, r_i)\}_{i \in \mathcal{B}_r}$",
+            r"$\mathcal{D}_r \leftarrow \mathcal{D}_{r-1} \cup \{(x_i, y_i, r)\}_{i \in \mathcal{B}_r}$",
             fontsize=7.5, color=INK, ha="center", va="center", zorder=4)
     ax.text(up_x + up_w / 2.0, up_y + 0.18,
             r"$\mathcal{U}_r \leftarrow \mathcal{X} \setminus \mathcal{D}_r$   (Round $r = 1 \ldots R$)",

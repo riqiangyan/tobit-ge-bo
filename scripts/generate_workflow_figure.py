@@ -1,15 +1,15 @@
-"""Generate publication-grade minimalist schematic (Fig. 1) for TobitGE-BO.
+"""Generate publication-grade 2x2 closed-loop schematic (Fig. 1) for TobitGE-BO.
 
-Strictly aligned with Algorithm 1 and Sections III-IV of the manuscript:
-  - Panel (a): Offline sequence & ESM-2 (650M) encoding feeding parallel GP prior
-               mean m_theta(x) and additive-epistatic composite kernel k_theta(x, x').
-  - Panel (b): Exact inverse pair of convex censored wet-lab readouts y = w_psi^{-1}(f)
-               clipped to [c_L, c_U] and concave canonical warping w_tilde_psi(y) in [0, 1],
-               followed by consistent per-datum Tobit log-likelihood l_i(f_i) (O, L, U)
-               and globally concave Laplace MAP + 1-step implicit autodiff.
-  - Panel (c): Latent-space GP-BUCB-PE sequential rank-1 Schur covariance downdate.
-  - Bottom:    Orthogonal closed-loop DBTL wire feeding measured batch B_r -> updated
-               dataset D_r back into surrogate re-fitting (Panel b) without re-running ESM-2.
+Balanced 1.69:1 two-column journal layout (12.2 x 7.2 in) combining minimalist
+scientific illustrations (3D protein ribbon structure & 96-well screening plate)
+with mathematically exact vector plots and STIX equations aligned to Algorithm 1:
+  - Panel (a) Top-Left:     Offline protein encoding & parallel GP prior (m_theta, K_theta)
+  - Panel (b) Top-Right:    Exact inverse convex censored assay <-> concave canonical warping,
+                            consistent log-likelihood l_i(f_i), and concave Laplace MAP
+  - Panel (c) Bottom-Right: Exact sequential GP-BUCB-PE rank-1 Schur covariance downdate
+                            (b = 0 pure exploit star; b = 1, 2 on exact downdated UCB rims)
+  - Panel (d) Bottom-Left:  Wet-lab 96-well functional screening & library update D_r
+                            routing strictly back to Panel (b) without re-running ESM-2.
 
 Outputs:
     results/figures/fig0_workflow_overview.png (300 DPI)
@@ -25,9 +25,11 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.patches import FancyBboxPatch, FancyArrowPatch, Rectangle
 import numpy as np
+from PIL import Image
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT_DIR = os.path.join(REPO_ROOT, "results", "figures")
+ASSETS_DIR = os.path.join(OUT_DIR, "assets")
 os.makedirs(OUT_DIR, exist_ok=True)
 
 
@@ -53,32 +55,20 @@ def draw_box(ax, x, y, w, h, fc="#FFFFFF", ec="#4B5563", lw=0.85, ls="-", r=0.04
         p = Rectangle((x, y), w, h, facecolor=fc, edgecolor=ec, linewidth=lw, linestyle=ls, zorder=zorder)
     else:
         p = FancyBboxPatch(
-            (x, y),
-            w,
-            h,
+            (x, y), w, h,
             boxstyle=f"round,pad=0.0,rounding_size={r}",
-            facecolor=fc,
-            edgecolor=ec,
-            linewidth=lw,
-            linestyle=ls,
-            zorder=zorder,
+            facecolor=fc, edgecolor=ec, linewidth=lw, linestyle=ls, zorder=zorder,
         )
     ax.add_patch(p)
     return p
 
 
-def draw_arrow(ax, x0, y0, x1, y1, color="#262626", lw=1.1, ls="-", ms=10, zorder=8):
+def draw_arrow(ax, x0, y0, x1, y1, color="#262626", lw=1.15, ls="-", ms=10.5, zorder=8):
     arr = FancyArrowPatch(
-        (x0, y0),
-        (x1, y1),
+        (x0, y0), (x1, y1),
         arrowstyle="-|>,head_length=0.46,head_width=0.25",
-        color=color,
-        linewidth=lw,
-        linestyle=ls,
-        mutation_scale=ms,
-        shrinkA=0.0,
-        shrinkB=0.0,
-        zorder=zorder,
+        color=color, linewidth=lw, linestyle=ls, mutation_scale=ms,
+        shrinkA=0.0, shrinkB=0.0, zorder=zorder,
     )
     ax.add_patch(arr)
     return arr
@@ -96,14 +86,14 @@ def inv_canonical_boxcox(z: np.ndarray, lam: float = 0.25, delta: float = 0.05) 
     u1 = ((1.0 + delta) ** lam - 1.0) / lam
     u = u0 + z * (u1 - u0)
     base = np.clip(lam * u + 1.0, 1e-9, None)
-    return np.clip(base ** (1.0 / lam) - delta, 0.0, 1.2)
+    return np.clip(base ** (1.0 / lam) - delta, 0.0, 1.3)
 
 
 def build_workflow_figure():
     set_academic_style()
 
-    # Balanced academic two-column aspect ratio (~2.14 : 1)
-    FIG_W, FIG_H = 12.6, 5.88
+    # Balanced golden-ratio 2x2 journal layout (12.2 x 7.25 in -> 1.68 : 1)
+    FIG_W, FIG_H = 12.2, 7.25
     fig = plt.figure(figsize=(FIG_W, FIG_H), facecolor="#FFFFFF")
 
     ax = fig.add_axes([0.0, 0.0, 1.0, 1.0])
@@ -111,370 +101,445 @@ def build_workflow_figure():
     ax.set_ylim(0.0, FIG_H)
     ax.axis("off")
 
-    # Restrained academic palette (ink + steel blue + brick red + amber + slate)
+    # Restrained academic palette
     INK = "#1A1A1A"
     SUB = "#4B5563"
+    BORDER = "#CBD5E1"
     BLUE = "#2B5B84"
-    BLUE_LT = "#EDF3F8"
+    BLUE_LT = "#EBF2F8"
     RED = "#B44133"
     RED_LT = "#FBECE9"
     AMBER = "#B56A14"
     AMBER_LT = "#FDF3E3"
-    TEAL = "#256D65"
+    TEAL = "#1F6E65"
 
     def add_inset(x, y, w, h):
         return fig.add_axes([x / FIG_W, y / FIG_H, w / FIG_W, h / FIG_H])
 
-    # =========================================================================
-    # Three dashed panel zones (flat white canvas, balanced vertical height)
-    # =========================================================================
-    y_top = 5.66
-    y_bot = 1.26
-    h_panel = y_top - y_bot  # 4.40
+    def place_image(img_path, x, y, w, h, zorder=3):
+        im = np.asarray(Image.open(img_path).convert("RGB"))
+        ih, iw = im.shape[:2]
+        # Fit preserving exact aspect ratio inside (x, y, w, h)
+        scale = min(w / iw, h / ih)
+        dw, dh = iw * scale, ih * scale
+        ox = x + 0.5 * (w - dw)
+        oy = y + 0.5 * (h - dh)
+        ax.imshow(im, extent=(ox, ox + dw, oy, oy + dh), aspect="auto", interpolation="antialiased", zorder=zorder)
 
-    p1_x, p1_w = 0.18, 3.12
-    p2_x, p2_w = 3.82, 5.18
-    p3_x, p3_w = 9.52, 2.90
+    # =========================================================================
+    # 2x2 Panel Geometry (zero empty lopsided voids)
+    # =========================================================================
+    col1_x, col1_w = 0.18, 5.10
+    col2_x, col2_w = 5.82, 6.20
 
-    for px, pw, label in [
-        (p1_x, p1_w, "(a) Multimodal Encoding & GP Prior"),
-        (p2_x, p2_w, "(b) Warped Tobit GP Surrogate"),
-        (p3_x, p3_w, "(c) Latent Batch Acquisition"),
+    row1_y, row1_h = 3.92, 3.16  # Top row: (a) & (b)
+    row2_y, row2_h = 0.18, 3.16  # Bottom row: (d) & (c)
+
+    for px, py, pw, ph, title in [
+        (col1_x, row1_y, col1_w, row1_h, "(a) Protein Library & Multimodal GP Prior  (precomputed once)"),
+        (col2_x, row1_y, col2_w, row1_h, "(b) Global-Epistasis Warped Tobit GP Surrogate"),
+        (col2_x, row2_y, col2_w, row2_h, "(c) Latent Portfolio Batch Acquisition (GP-BUCB-PE)"),
+        (col1_x, row2_y, col1_w, row2_h, "(d) Wet-Lab Screening & Closed-Loop DBTL Update"),
     ]:
-        draw_box(ax, px, y_bot, pw, h_panel, fc="#FFFFFF", ec="#CBD5E1", lw=0.85, ls="--", r=0.06, zorder=1)
-        ax.text(px + 0.13, y_top - 0.21, label, fontsize=8.8, fontweight="bold", color=INK, ha="left", va="center", zorder=5)
+        draw_box(ax, px, py, pw, ph, fc="#FFFFFF", ec=BORDER, lw=0.9, ls="--", r=0.06, zorder=1)
+        ax.text(px + 0.14, py + ph - 0.21, title, fontsize=8.7, fontweight="bold", color=INK, ha="left", va="center", zorder=5)
 
     # =========================================================================
-    # PANEL (a): Offline Sequence Pool -> PARALLEL Prior Mean & Composite Kernel
+    # PANEL (a) TOP-LEFT: 3D Protein Ribbon + Parallel ESM-2 Prior & Composite Kernel
     # =========================================================================
-    # Top box: Candidate sequence pool & WT (precomputed once)
-    seq_x, seq_y, seq_w, seq_h = p1_x + 0.14, 4.48, p1_w - 0.28, 0.78
-    draw_box(ax, seq_x, seq_y, seq_w, seq_h, fc="#FAFAFA", ec="#6B7280", lw=0.8, r=0.03, zorder=2)
-    ax.text(seq_x + 0.10, seq_y + 0.62, r"Pool $\mathcal{X}$ & Wild-Type $x^{\mathrm{wt}}$  (precomputed once)",
-            fontsize=7.2, color=INK, ha="left", va="center", zorder=4)
+    # Left sub-zone: ChimeraX-style 3D protein ribbon structure + residue mutation strip
+    protein_img = os.path.join(ASSETS_DIR, "protein_ribbon.png")
+    place_image(protein_img, col1_x + 0.14, row1_y + 0.88, 1.82, 1.82, zorder=3)
 
-    aas = ["M", "K", "V", "D", "…", "G", "W", "L", "F", "…", "T"]
+    ax.text(col1_x + 1.05, row1_y + 0.72, r"Wild-type $x^{\mathrm{wt}}$ & mutants $x \in \mathcal{X}$",
+            fontsize=7.0, color=INK, ha="center", va="center", zorder=4)
+
+    # Compact residue mutation strip under protein
+    aas = ["M", "K", "V", "D", "…", "G", "W", "L", "F"]
     mut_pos = {2, 3, 6, 8}
-    rx0 = seq_x + 0.11
+    rx0 = col1_x + 0.16
     for idx, aa in enumerate(aas):
-        rx = rx0 + idx * 0.240
+        rx = rx0 + idx * 0.200
         is_m = idx in mut_pos
-        draw_box(
-            ax, rx, seq_y + 0.10, 0.198, 0.28,
-            fc=RED_LT if is_m else "#FFFFFF",
-            ec=RED if is_m else "#9CA3AF",
-            lw=0.75 if is_m else 0.6, r=0.02, zorder=4,
-        )
-        ax.text(rx + 0.099, seq_y + 0.24, aa, fontsize=6.9, fontweight="bold" if is_m else "normal",
+        draw_box(ax, rx, row1_y + 0.34, 0.172, 0.22,
+                 fc=RED_LT if is_m else "#FFFFFF", ec=RED if is_m else "#9CA3AF",
+                 lw=0.75 if is_m else 0.55, r=0.02, zorder=4)
+        ax.text(rx + 0.086, row1_y + 0.45, aa, fontsize=6.4, fontweight="bold" if is_m else "normal",
                 color=RED if is_m else INK, ha="center", va="center", zorder=5)
+    ax.text(col1_x + 1.05, row1_y + 0.16, "Combinatorial & full-length DMS",
+            fontsize=6.6, color=SUB, ha="center", va="center", zorder=4)
 
-    # Parallel fork bus from Sequence Pool to (1) Prior Mean and (2) Composite Kernel!
-    # Both parallel branches merge cleanly INSIDE Panel (a)'s right edge before exiting.
-    m_x, m_y, m_w, m_h = p1_x + 0.30, 3.00, p1_w - 0.56, 1.18
-    k_x, k_y, k_w, k_h = p1_x + 0.30, 1.44, p1_w - 0.56, 1.24
+    # Right sub-zone: Two PARALLEL boxes (Prior Mean & Composite Kernel)
+    m_x, m_y, m_w, m_h = col1_x + 2.26, row1_y + 1.56, 2.54, 1.16
+    k_x, k_y, k_w, k_h = col1_x + 2.26, row1_y + 0.18, 2.54, 1.22
 
-    x_rail = p1_x + 0.16
-    y_m_mid = m_y + m_h / 2.0
-    y_k_mid = k_y + k_h / 2.0
-    ax.plot([x_rail, x_rail], [seq_y, y_k_mid], color=INK, lw=0.95, zorder=3)
-    draw_arrow(ax, x_rail, y_m_mid, m_x - 0.02, y_m_mid, color=INK, lw=0.95, ms=8.5)
-    draw_arrow(ax, x_rail, y_k_mid, k_x - 0.02, y_k_mid, color=INK, lw=0.95, ms=8.5)
+    # Clean parallel fork from protein/sequence zone -> BOTH m_theta and k_theta
+    x_fork = col1_x + 2.08
+    ym_mid = m_y + m_h / 2.0
+    yk_mid = k_y + k_h / 2.0
+    y_src = 0.5 * (ym_mid + yk_mid)
+    ax.plot([col1_x + 1.96, x_fork], [y_src, y_src], color=INK, lw=0.95, zorder=3)
+    ax.plot([x_fork, x_fork], [yk_mid, ym_mid], color=INK, lw=0.95, zorder=3)
+    draw_arrow(ax, x_fork, ym_mid, m_x - 0.02, ym_mid, color=INK, lw=0.95, ms=8.5)
+    draw_arrow(ax, x_fork, yk_mid, k_x - 0.02, yk_mid, color=INK, lw=0.95, ms=8.5)
 
-    # Box 1: ESM-2 Prior Mean (parallel branch 1)
+    # Box 1: ESM-2 Prior Mean
     draw_box(ax, m_x, m_y, m_w, m_h, fc="#FFFFFF", ec="#4B5563", lw=0.85, r=0.03, zorder=2)
-    ax.text(m_x + 0.09, m_y + 1.00, "ESM-2 (650M) Prior Mean",
+    ax.text(m_x + 0.09, m_y + 0.99, "ESM-2 (650M) Prior Mean",
             fontsize=7.6, fontweight="bold", color=BLUE, ha="left", va="center", zorder=4)
-    ax.text(m_x + m_w / 2.0, m_y + 0.62,
-            r"$z_{\mathrm{ESM2}}(x) = \sum_{p \in \mathcal{M}(x)} \log\frac{P(x_p \mid x^{\mathrm{wt}}_{-p})}{P(x^{\mathrm{wt}}_p \mid x^{\mathrm{wt}}_{-p})}$",
-            fontsize=7.9, color=INK, ha="center", va="center", zorder=4)
-    ax.text(m_x + m_w / 2.0, m_y + 0.20,
-            r"$m_\theta(x) = \beta_0 + \beta_1\,\tilde{z}_{\mathrm{ESM2}}(x)$",
-            fontsize=8.2, color=INK, ha="center", va="center", zorder=4)
+    ax.text(m_x + m_w / 2.0, m_y + 0.61,
+            r"$z_{\mathrm{ESM2}}(x)=\sum_{p\in\mathcal{M}(x)}\log\frac{P(x_p\mid x^{\mathrm{wt}}_{-p})}{P(x^{\mathrm{wt}}_p\mid x^{\mathrm{wt}}_{-p})}$",
+            fontsize=7.8, color=INK, ha="center", va="center", zorder=4)
+    ax.text(m_x + m_w / 2.0, m_y + 0.19,
+            r"$m_\theta(x)=\beta_0+\beta_1\,\tilde{z}_{\mathrm{ESM2}}(x)$",
+            fontsize=8.1, color=INK, ha="center", va="center", zorder=4)
 
-    # Box 2: Additive-Epistatic Composite Kernel (parallel branch 2)
+    # Box 2: Additive-Epistatic Composite Kernel
     draw_box(ax, k_x, k_y, k_w, k_h, fc="#FFFFFF", ec="#4B5563", lw=0.85, r=0.03, zorder=2)
-    ax.text(k_x + 0.09, k_y + 1.05, "Epistatic Composite Kernel",
+    ax.text(k_x + 0.09, k_y + 1.04, "Epistatic Composite Kernel",
             fontsize=7.6, fontweight="bold", color=BLUE, ha="left", va="center", zorder=4)
-    ax.text(k_x + k_w / 2.0, k_y + 0.76,
-            r"$\phi(x) = [\phi_{\mathrm{add}},\;\phi_{\mathrm{phys}},\;\phi_{\mathrm{ESM2}}]$",
+    ax.text(k_x + k_w / 2.0, k_y + 0.75,
+            r"$\phi(x)=[\phi_{\mathrm{add}},\;\phi_{\mathrm{phys}},\;\phi_{\mathrm{ESM2}}]$",
             fontsize=7.8, color=SUB, ha="center", va="center", zorder=4)
     ax.text(k_x + k_w / 2.0, k_y + 0.44,
-            r"$k_\theta = \sigma_{\mathrm{add}}^2 k_{\mathrm{add}} + \sigma_{\mathrm{epi}}^2 k_{\mathrm{M5/2}} + \sigma_{\mathrm{batch}}^2\,\mathbb{I}[r\!=\!r']$",
+            r"$k_\theta=\sigma_{\mathrm{add}}^2 k_{\mathrm{add}}+\sigma_{\mathrm{epi}}^2 k_{\mathrm{M5/2}}+\sigma_{\mathrm{batch}}^2\,\mathbb{I}[r\!=\!r']$",
             fontsize=7.3, color=INK, ha="center", va="center", zorder=4)
-    ax.text(k_x + k_w / 2.0, k_y + 0.16,
-            r"Lengthscale bound $\ell \geq \ell_{\min} = 2.0$",
+    ax.text(k_x + k_w / 2.0, k_y + 0.15,
+            r"Lengthscale bound $\ell\geq\ell_{\min}=2.0$",
             fontsize=6.9, color=SUB, ha="center", va="center", zorder=4)
 
-    # Merge parallel outputs cleanly INSIDE Panel (a) -> single GP Prior arrow across gap into Panel (b)
-    x_merge = p1_x + p1_w - 0.11
-    y_ab = 2.86
-    ax.plot([m_x + m_w, x_merge], [y_m_mid, y_m_mid], color=INK, lw=0.95, zorder=3)
-    ax.plot([k_x + k_w, x_merge], [y_k_mid, y_k_mid], color=INK, lw=0.95, zorder=3)
-    ax.plot([x_merge, x_merge], [y_k_mid, y_m_mid], color=INK, lw=0.95, zorder=3)
-    draw_arrow(ax, x_merge, y_ab, p2_x - 0.03, y_ab, color=INK, lw=1.2, ms=10.5)
-    mid_ab = 0.5 * (p1_x + p1_w + p2_x)
-    ax.text(mid_ab, y_ab + 0.14, "GP Prior", fontsize=7.2, fontweight="bold", color=INK, ha="center", va="bottom")
-    ax.text(mid_ab, y_ab - 0.14, r"$(m_\theta, K_\theta)$", fontsize=7.6, color=SUB, ha="center", va="top")
+    # Merge bracket INSIDE Panel (a) right edge -> single arrow into Panel (b)
+    x_merge = col1_x + col1_w - 0.12
+    ax.plot([m_x + m_w, x_merge], [ym_mid, ym_mid], color=INK, lw=0.95, zorder=3)
+    ax.plot([k_x + k_w, x_merge], [yk_mid, yk_mid], color=INK, lw=0.95, zorder=3)
+    ax.plot([x_merge, x_merge], [yk_mid, ym_mid], color=INK, lw=0.95, zorder=3)
+    draw_arrow(ax, x_merge, y_src, col2_x - 0.03, y_src, color=INK, lw=1.25, ms=10.5)
+    mid_ab = 0.5 * (col1_x + col1_w + col2_x)
+    ax.text(mid_ab, y_src + 0.14, "GP Prior", fontsize=7.3, fontweight="bold", color=INK, ha="center", va="bottom")
+    ax.text(mid_ab, y_src - 0.14, r"$(m_\theta,K_\theta)$", fontsize=7.5, color=SUB, ha="center", va="top")
 
     # =========================================================================
-    # PANEL (b): Mathematically Consistent Censored Readouts <-> Canonical Warping
+    # PANEL (b) TOP-RIGHT: Exact Censored Readouts <-> Canonical Warping + Tobit Laplace
     # =========================================================================
-    # Both inset plots are cleanly proportioned (~1.85 x 1.62 -> near square!)
-    c_L, c_U = 0.10, 0.72
-    lam_demo, del_demo = 0.24, 0.05
+    c_L, c_U = 0.14, 0.72
+    lam_demo, del_demo = 0.25, 0.05
     tau_L = float(canonical_boxcox(np.array([c_L]), lam_demo, del_demo)[0])
     tau_U = float(canonical_boxcox(np.array([c_U]), lam_demo, del_demo)[0])
 
-    # --- Inset 1: Censored Observations y = clip(w_tilde^{-1}(f), c_L, c_U) ---
-    ax_obs = add_inset(p2_x + 0.48, 3.48, 1.82, 1.62)
-    rng = np.random.default_rng(11)
-    fg = np.linspace(-0.25, 1.15, 240)
-    # Exact convex inverse of canonical Box-Cox mapping latent f -> raw fitness y
-    y_true = np.where(fg <= 0.0, 0.0, inv_canonical_boxcox(np.clip(fg, 0.0, 1.15), lam_demo, del_demo))
+    # --- Plot 1: Mathematically Exact Censored Assay Readouts ---
+    ax_obs = add_inset(col2_x + 0.56, row1_y + 1.54, 2.04, 1.10)
+    rng = np.random.default_rng(19)
+    fg = np.linspace(-0.22, 1.16, 240)
+    y_true = np.where(fg <= 0.0, 0.0, inv_canonical_boxcox(np.clip(fg, 0.0, 1.16), lam_demo, del_demo))
     y_clip = np.clip(y_true, c_L, c_U)
 
-    ax_obs.axhspan(-0.02, c_L, color=RED_LT, alpha=0.95, zorder=1)
-    ax_obs.axhspan(c_U, 1.05, color=AMBER_LT, alpha=0.95, zorder=1)
+    ax_obs.axhspan(0.0, c_L, color=RED_LT, alpha=0.95, zorder=1)
+    ax_obs.axhspan(c_U, 1.06, color=AMBER_LT, alpha=0.95, zorder=1)
     ax_obs.axhline(c_L, color=RED, ls="--", lw=0.85, zorder=3)
     ax_obs.axhline(c_U, color=AMBER, ls="--", lw=0.85, zorder=3)
     ax_obs.plot(fg, y_true, color="#9CA3AF", ls=":", lw=1.0, zorder=2)
     ax_obs.plot(fg, y_clip, color=INK, lw=1.2, zorder=3)
 
-    # Sample consistent observations along the exact convex curve + latent noise
-    f_L = np.linspace(-0.18, tau_L - 0.05, 8)
-    f_O = np.linspace(tau_L + 0.05, tau_U - 0.04, 8)
-    f_U = np.linspace(tau_U + 0.06, 1.08, 4)
-    y_O = np.clip(inv_canonical_boxcox(f_O + rng.normal(0, 0.025, len(f_O)), lam_demo, del_demo), c_L + 0.03, c_U - 0.03)
+    # Realistic left-censored dead variants (natural scatter in [0.02, c_L] + points on c_L)
+    f_L = np.array([-0.17, -0.11, -0.05, 0.02, 0.09, 0.15, 0.22, 0.29])
+    y_L = np.array([0.04, 0.08, 0.03, 0.11, 0.06, 0.14, 0.09, 0.14])
+    ax_obs.scatter(f_L, y_L, s=13, color=RED, edgecolor="#FFFFFF", lw=0.25, zorder=6)
 
-    ax_obs.scatter(f_L, np.full(len(f_L), c_L * 0.45), s=13, color=RED, zorder=5)
+    # Realistic non-uniform active observations around convex inverse curve
+    f_O = np.array([0.39, 0.46, 0.52, 0.61, 0.67, 0.74, 0.80, 0.85])
+    y_O = np.clip(inv_canonical_boxcox(f_O + rng.normal(0, 0.028, len(f_O)), lam_demo, del_demo), c_L + 0.03, c_U - 0.03)
     ax_obs.scatter(f_O, y_O, s=15, color=BLUE, edgecolor="#FFFFFF", lw=0.35, zorder=6)
-    ax_obs.scatter(f_U, np.full(len(f_U), c_U + 0.045), s=15, color=AMBER, marker="^", zorder=5)
 
-    ax_obs.text(-0.20, 0.85, r"Ceiling $\mathcal{U}$ ($y\!\geq\!c_U$)", fontsize=6.5, color=AMBER)
-    ax_obs.text(-0.20, 0.16, r"Dead $\mathcal{L}$ ($y\!\leq\!c_L$)", fontsize=6.5, color=RED)
-    ax_obs.text(0.18, 0.43, r"Active $\mathcal{O}$", fontsize=6.7, color=BLUE)
+    # Mathematically exact right-censored ceiling points:
+    # Unobserved y* > c_U (open gray circles on dotted curve) projecting DOWN onto filled triangles ON y = c_U!
+    f_U = np.array([0.93, 1.00, 1.07])
+    y_U_true = np.clip(inv_canonical_boxcox(f_U, lam_demo, del_demo), c_U + 0.08, 0.98)
+    ax_obs.scatter(f_U, y_U_true, s=12, facecolors="#FFFFFF", edgecolors="#6B7280", lw=0.75, zorder=5)
+    for xu, yu in zip(f_U, y_U_true):
+        ax_obs.annotate("", xy=(xu, c_U + 0.015), xytext=(xu, yu - 0.025),
+                        arrowprops=dict(arrowstyle="->", color=AMBER, lw=0.75, ls=":", shrinkA=0, shrinkB=0))
+    ax_obs.scatter(f_U, np.full(len(f_U), c_U), s=19, color=AMBER, marker="v", edgecolor="#FFFFFF", lw=0.3, zorder=7)
 
-    ax_obs.set_xlim(-0.25, 1.15)
-    ax_obs.set_ylim(-0.02, 1.05)
+    # Clean, strictly unambiguous region labels INSIDE their own zones!
+    ax_obs.text(-0.18, 0.86, r"Ceiling $\mathcal{U}$ ($y = c_U$)", fontsize=6.4, color=AMBER, fontweight="bold")
+    ax_obs.text(0.42, 0.045, r"Dead $\mathcal{L}$ ($y \leq c_L$)", fontsize=6.4, color=RED, fontweight="bold")
+    ax_obs.text(0.08, 0.45, r"Active $\mathcal{O}$", fontsize=6.7, color=BLUE, fontweight="bold")
+
+    ax_obs.set_xlim(-0.22, 1.16)
+    ax_obs.set_ylim(-0.01, 1.06)
     ax_obs.set_xticks([])
     ax_obs.set_yticks([c_L, c_U])
-    ax_obs.set_yticklabels([r"$c_L$", r"$c_U$"], fontsize=7.3)
-    ax_obs.set_xlabel(r"Latent potential $f(x)$", fontsize=7.2, labelpad=2.5, color=INK)
-    ax_obs.set_ylabel(r"Observed $y$", fontsize=7.2, labelpad=1.5, color=INK)
-    ax_obs.set_title("Censored Assay Readouts", fontsize=7.7, color=INK, pad=4.0)
+    ax_obs.set_yticklabels([r"$c_L$", r"$c_U$"], fontsize=7.2)
+    ax_obs.set_xlabel(r"Latent potential $f(x)$", fontsize=7.0, labelpad=2.0, color=INK)
+    ax_obs.set_ylabel(r"Observed $y$", fontsize=7.0, labelpad=1.5, color=INK)
+    ax_obs.set_title("Censored Assay Readouts", fontsize=7.6, color=INK, pad=3.5)
     ax_obs.spines["top"].set_visible(False)
     ax_obs.spines["right"].set_visible(False)
 
-    # Transformation arrow Plot 1 -> Plot 2
-    draw_arrow(ax, p2_x + 2.38, 4.29, p2_x + 2.86, 4.29, color=RED, lw=1.25, ms=10)
-    ax.text(p2_x + 2.62, 4.41, r"$\tilde{w}_\psi(y)$", fontsize=8.8, color=RED, ha="center", va="bottom")
-    ax.text(p2_x + 2.62, 4.16, "Linearize", fontsize=6.6, color=SUB, ha="center", va="top")
+    # Warping arrow Plot 1 -> Plot 2
+    draw_arrow(ax, col2_x + 2.74, row1_y + 2.09, col2_x + 3.42, row1_y + 2.09, color=RED, lw=1.25, ms=10)
+    ax.text(col2_x + 3.08, row1_y + 2.20, r"$\tilde{w}_\psi(y)$", fontsize=8.8, color=RED, ha="center", va="bottom")
+    ax.text(col2_x + 3.08, row1_y + 1.96, "Linearize", fontsize=6.5, color=SUB, ha="center", va="top")
 
-    # --- Inset 2: Exact Matching Canonical Box-Cox Warping (near-square!) ---
-    ax_w = add_inset(p2_x + 3.24, 3.48, 1.72, 1.62)
+    # --- Plot 2: Exact Matching Canonical Box-Cox Map (near-square!) ---
+    ax_w = add_inset(col2_x + 3.92, row1_y + 1.54, 1.66, 1.10)
     yg = np.linspace(0.0, 1.0, 200)
     w1 = canonical_boxcox(yg, lam_demo, del_demo)
     w2 = canonical_boxcox(yg, 0.56, 0.10)
 
     ax_w.plot([0, 1], [0, 1], color="#9CA3AF", ls="--", lw=0.85)
-    ax_w.plot(yg, w2, color=AMBER, lw=1.0, alpha=0.82)
+    ax_w.plot(yg, w2, color=AMBER, lw=1.0, alpha=0.8)
     ax_w.plot(yg, w1, color=RED, lw=1.7)
 
     ax_w.plot([c_L, c_L], [0, tau_L], color=RED, ls=":", lw=0.85)
     ax_w.plot([0, c_L], [tau_L, tau_L], color=RED, ls=":", lw=0.85)
-    ax_w.scatter([c_L], [tau_L], s=15, color=RED, zorder=6)
+    ax_w.scatter([c_L], [tau_L], s=14, color=RED, zorder=6)
 
     ax_w.plot([c_U, c_U], [0, tau_U], color=AMBER, ls=":", lw=0.85)
     ax_w.plot([0, c_U], [tau_U, tau_U], color=AMBER, ls=":", lw=0.85)
-    ax_w.scatter([c_U], [tau_U], s=15, color=AMBER, marker="^", zorder=6)
-    ax_w.scatter([0, 1], [0, 1], s=15, color=INK, zorder=7)
+    ax_w.scatter([c_U], [tau_U], s=14, color=AMBER, marker="v", zorder=6)
+    ax_w.scatter([0, 1], [0, 1], s=14, color=INK, zorder=7)
 
-    ax_w.text(0.42, 0.34, "Identity", fontsize=6.4, color="#6B7280", rotation=40)
-    ax_w.text(0.18, 0.08, r"$\tilde{w}_\psi:[0,1]\!\to\![0,1]$", fontsize=6.5, color=RED, zorder=8,
-              bbox=dict(boxstyle="square,pad=0.12", facecolor="#FFFFFF", edgecolor="none", alpha=0.92))
+    ax_w.text(0.43, 0.35, "Identity", fontsize=6.2, color="#6B7280", rotation=33)
+    ax_w.text(0.22, 0.08, r"$\tilde{w}_\psi:[0,1]\!\to\![0,1]$", fontsize=6.4, color=RED, zorder=8,
+              bbox=dict(boxstyle="square,pad=0.10", facecolor="#FFFFFF", edgecolor="none", alpha=0.9))
 
     ax_w.set_xlim(-0.03, 1.05)
     ax_w.set_ylim(-0.03, 1.06)
     ax_w.set_xticks([0, c_L, c_U, 1])
-    ax_w.set_xticklabels(["0", r"$c_L$", r"$c_U$", "1"], fontsize=6.9)
+    ax_w.set_xticklabels(["0", r"$c_L$", r"$c_U$", "1"], fontsize=6.7)
     ax_w.set_yticks([0, tau_L, tau_U, 1])
-    ax_w.set_yticklabels(["0", r"$\tau_L$", r"$\tau_U$", "1"], fontsize=6.9)
-    ax_w.set_xlabel(r"Normalized $y$", fontsize=7.2, labelpad=2.5, color=INK)
-    ax_w.set_ylabel(r"$\tilde{w}_\psi(y)$", fontsize=7.3, labelpad=1.0, color=INK)
-    ax_w.set_title("Canonical Global-Epistasis Map", fontsize=7.7, color=INK, pad=4.0)
+    ax_w.set_yticklabels(["0", r"$\tau_L$", r"$\tau_U$", "1"], fontsize=6.7)
+    ax_w.set_xlabel(r"Normalized $y$", fontsize=7.0, labelpad=1.2, color=INK)
+    ax_w.set_ylabel(r"$\tilde{w}_\psi(y)$", fontsize=7.1, labelpad=1.0, color=INK)
+    ax_w.set_title("Canonical Global-Epistasis Map", fontsize=7.6, color=INK, pad=3.5)
     ax_w.spines["top"].set_visible(False)
     ax_w.spines["right"].set_visible(False)
 
-    # Causal DAG arrows: BOTH top plots (raw censored y & warping w_tilde_psi) feed into Tobit Log-Likelihood,
-    # which then feeds horizontally into Laplace MAP & Implicit Autodiff!
-    lk_x, lk_y, lk_w, lk_h = p2_x + 0.14, 1.44, 2.38, 1.40
-    lp_x, lp_y, lp_w, lp_h = lk_x + lk_w + 0.16, 1.44, 2.36, 1.40
+    # Causal bus: Both top plots -> Tobit Log-Likelihood -> Laplace MAP & Implicit Autodiff
+    lk_x, lk_y, lk_w, lk_h = col2_x + 0.16, row1_y + 0.16, 2.86, 0.96
+    lp_x, lp_y, lp_w, lp_h = lk_x + lk_w + 0.22, row1_y + 0.16, 2.80, 0.96
 
-    y_bus = 3.04
-    x_obs_c = p2_x + 1.39
-    x_w_c = p2_x + 4.10
-    x_lk_c = lk_x + lk_w / 2.0
-    ax.plot([x_obs_c, x_obs_c], [3.14, y_bus], color=INK, lw=0.9, zorder=3)
-    ax.plot([x_w_c, x_w_c], [3.14, y_bus], color=INK, lw=0.9, zorder=3)
-    ax.plot([x_obs_c, x_w_c], [y_bus, y_bus], color=INK, lw=0.9, zorder=3)
-    draw_arrow(ax, x_lk_c, y_bus, x_lk_c, lk_y + lk_h + 0.02, color=INK, lw=0.95, ms=9)
+    y_bus = row1_y + 1.19
+    ax.plot([col2_x + 1.58, col2_x + 1.58], [row1_y + 1.25, y_bus], color=INK, lw=0.9, zorder=3)
+    ax.plot([col2_x + 4.75, col2_x + 4.75], [row1_y + 1.25, y_bus], color=INK, lw=0.9, zorder=3)
+    ax.plot([col2_x + 1.58, col2_x + 4.75], [y_bus, y_bus], color=INK, lw=0.9, zorder=3)
+    draw_arrow(ax, lk_x + lk_w / 2.0, y_bus, lk_x + lk_w / 2.0, lk_y + lk_h + 0.02, color=INK, lw=0.95, ms=8.5)
 
-    # Bottom-left box: Mathematically Consistent Per-Datum Log-Likelihood l_i(f_i)
+    # Box: Consistent Per-Datum Tobit Log-Likelihood
     draw_box(ax, lk_x, lk_y, lk_w, lk_h, fc="#FFFFFF", ec="#4B5563", lw=0.85, r=0.03, zorder=2)
-    ax.text(lk_x + 0.10, lk_y + 1.22, r"Tobit Log-Likelihood $\ell_i(f_i)$",
-            fontsize=7.6, fontweight="bold", color=RED, ha="left", va="center", zorder=4)
-    ax.text(lk_x + 0.10, lk_y + 0.90,
-            r"$\mathcal{O}:\;\log\mathcal{N}(\tilde{w}_\psi(y_i)\mid f_i,\sigma_n^2) + \log\tilde{w}'_\psi(y_i)$",
-            fontsize=7.0, color=BLUE, ha="left", va="center", zorder=4)
-    ax.text(lk_x + 0.10, lk_y + 0.57,
+    ax.text(lk_x + 0.09, lk_y + 0.81, r"Tobit Log-Likelihood $\ell_i(f_i)$",
+            fontsize=7.5, fontweight="bold", color=RED, ha="left", va="center", zorder=4)
+    ax.text(lk_x + 0.09, lk_y + 0.56,
+            r"$\mathcal{O}:\;\log\mathcal{N}(\tilde{w}_\psi(y_i)\mid f_i,\sigma_n^2)+\log\tilde{w}'_\psi(y_i)$",
+            fontsize=6.9, color=BLUE, ha="left", va="center", zorder=4)
+    ax.text(lk_x + 0.09, lk_y + 0.34,
             r"$\mathcal{L}:\;\log\Phi((\tau_L-f_i)/\sigma_n)$  (adaptive $c_L$)",
-            fontsize=7.2, color=RED, ha="left", va="center", zorder=4)
-    ax.text(lk_x + 0.10, lk_y + 0.25,
+            fontsize=7.0, color=RED, ha="left", va="center", zorder=4)
+    ax.text(lk_x + 0.09, lk_y + 0.13,
             r"$\mathcal{U}:\;\log\Phi((f_i-\tau_U)/\sigma_n)$  (ceiling $c_U$)",
-            fontsize=7.2, color=AMBER, ha="left", va="center", zorder=4)
+            fontsize=7.0, color=AMBER, ha="left", va="center", zorder=4)
 
-    # Arrow Likelihood -> Laplace Inference
-    draw_arrow(ax, lk_x + lk_w + 0.01, lk_y + lk_h / 2.0, lp_x - 0.02, lp_y + lp_h / 2.0, color=INK, lw=0.95, ms=8.5)
+    draw_arrow(ax, lk_x + lk_w + 0.02, lk_y + lk_h / 2.0, lp_x - 0.02, lp_y + lp_h / 2.0, color=INK, lw=0.95, ms=8.5)
 
-    # Bottom-right box: Concave Laplace MAP & Implicit Autodiff
+    # Box: Concave Laplace MAP & 1-Step Implicit Autodiff
     draw_box(ax, lp_x, lp_y, lp_w, lp_h, fc="#FFFFFF", ec="#4B5563", lw=0.85, r=0.03, zorder=2)
-    ax.text(lp_x + 0.10, lp_y + 1.22, "Laplace MAP & Implicit Autodiff",
-            fontsize=7.6, fontweight="bold", color=RED, ha="left", va="center", zorder=4)
-    ax.text(lp_x + 0.10, lp_y + 0.92,
-            r"Concave: $-\nabla^2\Psi = K_\theta^{-1} + W \succ 0$",
-            fontsize=7.3, color=INK, ha="left", va="center", zorder=4)
-    ax.text(lp_x + 0.10, lp_y + 0.65,
-            r"Damped Newton (7–9 steps) + CF tails",
-            fontsize=7.1, color=INK, ha="left", va="center", zorder=4)
-    ax.text(lp_x + 0.10, lp_y + 0.39,
-            r"1-step implicit grad: $\partial f_1/\partial\eta = d\hat{f}^*/d\eta$",
-            fontsize=7.3, color=INK, ha="left", va="center", zorder=4)
-    ax.text(lp_x + 0.10, lp_y + 0.14,
-            r"Batch drift $\sigma_{\mathrm{batch}}^2$ projected out at test",
-            fontsize=6.9, color=SUB, ha="left", va="center", zorder=4)
-
-    # Connector (b) -> (c)
-    draw_arrow(ax, p2_x + p2_w + 0.03, y_ab, p3_x - 0.03, y_ab, color=INK, lw=1.2, ms=10.5)
-    mid_bc = 0.5 * (p2_x + p2_w + p3_x)
-    ax.text(mid_bc, y_ab + 0.14, "Latent", fontsize=7.2, fontweight="bold", color=INK, ha="center", va="bottom")
-    ax.text(mid_bc, y_ab - 0.14, r"$(\mu_*, \Sigma_*)$", fontsize=7.6, color=SUB, ha="center", va="top")
+    ax.text(lp_x + 0.09, lp_y + 0.81, "Laplace MAP & Implicit Autodiff",
+            fontsize=7.5, fontweight="bold", color=RED, ha="left", va="center", zorder=4)
+    ax.text(lp_x + 0.09, lp_y + 0.57,
+            r"Concave: $-\nabla^2\Psi=K_\theta^{-1}+W\succ 0$ (7–9 Newton)",
+            fontsize=6.9, color=INK, ha="left", va="center", zorder=4)
+    ax.text(lp_x + 0.09, lp_y + 0.35,
+            r"1-step grad: $\partial f_1/\partial\eta=d\hat{f}^*/d\eta$ + CF tails",
+            fontsize=7.0, color=INK, ha="left", va="center", zorder=4)
+    ax.text(lp_x + 0.09, lp_y + 0.13,
+            r"Batch drift $\sigma_{\mathrm{batch}}^2$ projected out at prediction",
+            fontsize=6.7, color=SUB, ha="left", va="center", zorder=4)
 
     # =========================================================================
-    # PANEL (c): Latent Batch Acquisition (GP-BUCB-PE)
+    # VERTICAL ARROW: Panel (b) -> Panel (c)
     # =========================================================================
-    ax_acq = add_inset(p3_x + 0.38, 3.48, 2.36, 1.62)
-    xg = np.linspace(0.0, 10.0, 240)
+    x_bc = col2_x + col2_w * 0.62
+    draw_arrow(ax, x_bc, row1_y - 0.02, x_bc, row2_y + row2_h + 0.03, color=INK, lw=1.25, ms=10.5)
+    ax.text(x_bc + 0.14, 0.5 * (row1_y + row2_y + row2_h), r"Latent posterior $(\mu_*, \Sigma_*)$",
+            fontsize=7.4, fontweight="bold", color=INK, ha="left", va="center")
+
+    # =========================================================================
+    # PANEL (c) BOTTOM-RIGHT: 100% Mathematically Exact GP-BUCB-PE Sequential Downdate
+    # =========================================================================
+    ax_acq = add_inset(col2_x + 0.52, row2_y + 0.46, 3.12, 2.16)
+    xg = np.linspace(0.0, 10.0, 300)
+    # 3 clearly separated latent modes so b=0, b=1, b=2 demonstrate unambiguous peak jumping
     mu = (
-        0.55 * np.exp(-0.5 * ((xg - 2.4) / 1.00) ** 2)
-        + 0.42 * np.exp(-0.5 * ((xg - 7.3) / 1.30) ** 2)
-        + 0.18 * np.exp(-0.5 * ((xg - 5.0) / 0.80) ** 2)
+        0.58 * np.exp(-0.5 * ((xg - 2.1) / 0.85) ** 2)
+        + 0.47 * np.exp(-0.5 * ((xg - 7.6) / 0.95) ** 2)
+        + 0.36 * np.exp(-0.5 * ((xg - 4.9) / 0.85) ** 2)
     )
-    sig0 = 0.23 + 0.09 * np.sin(0.9 * xg) ** 2 + 0.08 * np.exp(-0.5 * ((xg - 7.6) / 1.2) ** 2)
+    # Smooth well-behaved prior std
+    sig0 = 0.24 + 0.05 * np.exp(-0.5 * ((xg - 7.7) / 1.1) ** 2) + 0.04 * np.exp(-0.5 * ((xg - 4.8) / 1.0) ** 2)
+    beta_plot = 1.55  # EXACT same beta used for BOTH selection AND curve plotting!
+
+    K0 = (sig0[:, None] * sig0[None, :]) * np.exp(-0.5 * ((xg[:, None] - xg[None, :]) / 0.72) ** 2)
+    sn2 = 0.0025  # small noise so rank-1 Schur variance pinch is unmistakable!
+
+    # Step 0 (b=0): Pure exploitation anchor beta_0 = 0 -> argmax mu
     i0 = int(np.argmax(mu))
+    c0 = K0[:, i0]
+    K1 = K0 - np.outer(c0, c0) / (K0[i0, i0] + sn2)
+    sig1 = np.sqrt(np.clip(np.diag(K1), 1e-8, None))
+    ucb1 = mu + beta_plot * sig1
 
-    K_full = (sig0[:, None] * sig0[None, :]) * np.exp(-0.5 * ((xg[:, None] - xg[None, :]) / 0.82) ** 2)
-    sn2 = 0.015
-
-    c0 = K_full[:, i0]
-    K1 = K_full - np.outer(c0, c0) / (K_full[i0, i0] + sn2)
-    sig1 = np.sqrt(np.clip(np.diag(K1), 1e-6, None))
-    i1 = int(np.argmax(mu + 1.8 * sig1))
-
+    # Step 1 (b=1): argmax (mu + beta * sig1)
+    i1 = int(np.argmax(ucb1))
     c1 = K1[:, i1]
     K2 = K1 - np.outer(c1, c1) / (K1[i1, i1] + sn2)
-    sig2 = np.sqrt(np.clip(np.diag(K2), 1e-6, None))
-    i2 = int(np.argmax(mu + 1.8 * sig2))
+    sig2 = np.sqrt(np.clip(np.diag(K2), 1e-8, None))
+    ucb2 = mu + beta_plot * sig2
 
-    ax_acq.fill_between(xg, mu - 1.45 * sig0, mu + 1.45 * sig0, color=BLUE_LT, alpha=0.95, label=r"Initial $\pm\beta\sigma^{(0)}$")
-    ax_acq.fill_between(xg, mu - 1.45 * sig2, mu + 1.45 * sig2, color=BLUE, alpha=0.22, label="Post-downdate")
-    ax_acq.plot(xg, mu + 1.45 * sig0, color="#93B4CF", ls="--", lw=0.75)
-    ax_acq.plot(xg, mu, color=BLUE, lw=1.45)
+    # Step 2 (b=2): argmax (mu + beta * sig2)
+    i2 = int(np.argmax(ucb2))
+    c2 = K2[:, i2]
+    K3 = K2 - np.outer(c2, c2) / (K2[i2, i2] + sn2)
+    sig3 = np.sqrt(np.clip(np.diag(K3), 1e-8, None))
 
-    ax_acq.scatter([xg[i0]], [mu[i0]], s=46, marker="*", color=RED, edgecolor="#FFFFFF", lw=0.3, zorder=8)
-    ax_acq.scatter([xg[i1], xg[i2]], [mu[i1] + 1.45 * sig1[i1], mu[i2] + 1.45 * sig2[i2]],
-                   s=22, color=AMBER, edgecolor="#FFFFFF", lw=0.35, zorder=8)
+    # Plot strictly consistent curves:
+    # 1) Initial UCB^(0) light band (dashed upper rim shows where naive UCB would double-pick x_0)
+    ax_acq.fill_between(xg, mu - beta_plot * sig0, mu + beta_plot * sig0,
+                        color="#EEF2F6", alpha=1.0, zorder=1, label=r"Initial $\mu \pm \beta\sigma^{(0)}$")
+    ax_acq.plot(xg, mu + beta_plot * sig0, color="#94A3B8", ls="--", lw=0.85, zorder=2)
 
-    ax_acq.annotate(r"$b=0$ ($\beta_0=0$)", xy=(xg[i0], mu[i0] + 0.03), xytext=(0.25, 0.98),
-                    fontsize=6.5, color=RED,
-                    arrowprops=dict(arrowstyle="->", color=RED, lw=0.75, shrinkA=0, shrinkB=2))
-    ax_acq.annotate(r"$b=1\ldots B\!-\!1$", xy=(xg[i1] - 0.1, mu[i1] + 1.45 * sig1[i1]), xytext=(4.25, 0.98),
-                    fontsize=6.5, color=AMBER,
-                    arrowprops=dict(arrowstyle="->", color=AMBER, lw=0.75, shrinkA=0, shrinkB=2))
+    # 2) Post b=0 downdate upper rim (UCB^(1)) where b=1 is strictly selected!
+    ax_acq.plot(xg, ucb1, color=AMBER, ls="-", lw=1.05, alpha=0.85, zorder=4, label=r"$\mathrm{UCB}^{(1)}$ after $b\!=\!0$")
 
-    ax_acq.legend(loc="lower right", frameon=True, facecolor="#FFFFFF", framealpha=0.88, edgecolor="none",
-                  fontsize=5.9, handlelength=1.1, borderpad=0.22, labelspacing=0.18)
+    # 3) Post b=0,1 downdate upper rim (UCB^(2)) where b=2 is strictly selected!
+    ax_acq.plot(xg, ucb2, color=TEAL, ls="-.", lw=1.05, alpha=0.90, zorder=5, label=r"$\mathrm{UCB}^{(2)}$ after $b\!=\!1$")
+
+    # 4) Final post-downdate posterior band mu +/- beta*sig3 pinching tightly at ALL THREE selected points!
+    ax_acq.fill_between(xg, mu - beta_plot * sig3, mu + beta_plot * sig3,
+                        color="#BDD4E7", alpha=0.72, zorder=3, label=r"Collapsed $\mu \pm \beta\sigma^{(3)}$")
+
+    # 5) Latent mean curve mu(x)
+    ax_acq.plot(xg, mu, color=BLUE, lw=1.65, zorder=6)
+
+    # Vertical dotted drop guides linking selected UCB points (b=1, b=2) to their collapsed waists on mu(x)
+    ax_acq.plot([xg[i1], xg[i1]], [mu[i1], ucb1[i1]], color=AMBER, ls=":", lw=0.8, zorder=5)
+    ax_acq.plot([xg[i2], xg[i2]], [mu[i2], ucb2[i2]], color=TEAL, ls=":", lw=0.8, zorder=5)
+
+    # Exact markers strictly ON their selecting curves!
+    ax_acq.scatter([xg[i0]], [mu[i0]], s=58, marker="*", color=RED, edgecolor="#FFFFFF", lw=0.35, zorder=9)
+    ax_acq.scatter([xg[i1]], [ucb1[i1]], s=28, marker="o", color=AMBER, edgecolor="#FFFFFF", lw=0.45, zorder=9)
+    ax_acq.scatter([xg[i2]], [ucb2[i2]], s=26, marker="D", color=TEAL, edgecolor="#FFFFFF", lw=0.45, zorder=9)
+
+    ax_acq.annotate(r"$b=0$ ($\beta_0=0$)", xy=(xg[i0], mu[i0] + 0.03), xytext=(0.22, 1.07),
+                    fontsize=6.5, fontweight="bold", color=RED,
+                    arrowprops=dict(arrowstyle="->", color=RED, lw=0.8, shrinkA=0, shrinkB=2))
+    ax_acq.annotate(r"$b=1$", xy=(xg[i1], ucb1[i1] + 0.02), xytext=(8.25, 1.06),
+                    fontsize=6.5, fontweight="bold", color=AMBER,
+                    arrowprops=dict(arrowstyle="->", color=AMBER, lw=0.8, shrinkA=0, shrinkB=2))
+    ax_acq.annotate(r"$b=2$", xy=(xg[i2], ucb2[i2] + 0.02), xytext=(4.35, 1.06),
+                    fontsize=6.5, fontweight="bold", color=TEAL,
+                    arrowprops=dict(arrowstyle="->", color=TEAL, lw=0.8, shrinkA=0, shrinkB=2))
+
+    ax_acq.legend(loc="lower center", ncol=2, frameon=True, facecolor="#FFFFFF", framealpha=0.92,
+                  edgecolor="none", fontsize=5.65, handlelength=1.25, columnspacing=0.75,
+                  borderpad=0.22, labelspacing=0.18)
+
     ax_acq.set_xlim(0.0, 10.0)
-    ax_acq.set_ylim(-0.34, 1.25)
+    ax_acq.set_ylim(-0.56, 1.24)
     ax_acq.set_xticks([])
     ax_acq.set_yticks([])
-    ax_acq.set_xlabel(r"Unseen $\mathcal{U}_{r-1}=\mathcal{X}\setminus\mathcal{D}_{r-1}$", fontsize=7.1, labelpad=2.5, color=INK)
-    ax_acq.set_ylabel(r"Latent $f(x)$", fontsize=7.1, labelpad=1.5, color=INK)
-    ax_acq.set_title("GP-BUCB-PE Variance Downdate", fontsize=7.6, color=INK, pad=4.0)
+    ax_acq.set_xlabel(r"Unseen pool $\mathcal{U}_{r-1}=\mathcal{X}\setminus\mathcal{D}_{r-1}$ (top-$M$ shortlist)",
+                      fontsize=6.9, labelpad=2.5, color=INK)
+    ax_acq.set_ylabel(r"Latent potential $f(x)$", fontsize=7.0, labelpad=1.5, color=INK)
+    ax_acq.set_title("Sequential Schur Variance Collapse", fontsize=7.6, color=INK, pad=3.5)
     ax_acq.spines["top"].set_visible(False)
     ax_acq.spines["right"].set_visible(False)
 
-    ac_x, ac_y, ac_w, ac_h = p3_x + 0.14, 1.44, p3_w - 0.28, 1.40
-    draw_arrow(ax, p3_x + p3_w / 2.0, 3.10, p3_x + p3_w / 2.0, ac_y + ac_h + 0.02, color=INK, lw=0.95, ms=9)
-
+    # Right sub-zone of Panel (c): Exact GP-BUCB-PE Algorithm Box
+    ac_x, ac_y, ac_w, ac_h = col2_x + 3.80, row2_y + 0.34, 2.24, 2.34
     draw_box(ax, ac_x, ac_y, ac_w, ac_h, fc="#FFFFFF", ec="#4B5563", lw=0.85, r=0.03, zorder=2)
-    ax.text(ac_x + 0.10, ac_y + 1.22, "Rank-1 Schur Batching",
+    ax.text(ac_x + 0.10, ac_y + 2.14, "Rank-1 Schur Batching",
             fontsize=7.6, fontweight="bold", color=TEAL, ha="left", va="center", zorder=4)
-    ax.text(ac_x + ac_w / 2.0, ac_y + 0.90,
+    ax.text(ac_x + 0.10, ac_y + 1.85,
+            r"1. Slot $b=0$: $\beta_0=0$ (exploit)",
+            fontsize=7.0, color=RED, ha="left", va="center", zorder=4)
+    ax.text(ac_x + 0.10, ac_y + 1.57,
+            r"2. Slots $b=1\ldots B\!-\!1$: $\beta_b=\beta$",
+            fontsize=7.0, color=INK, ha="left", va="center", zorder=4)
+    ax.text(ac_x + ac_w / 2.0, ac_y + 1.23,
             r"$i^*_b = \arg\max_i\left(\mu_i + \beta_b\sqrt{\Sigma^{(b)}_{ii}}\right)$",
-            fontsize=7.6, color=INK, ha="center", va="center", zorder=4)
-    ax.text(ac_x + ac_w / 2.0, ac_y + 0.49,
+            fontsize=7.3, color=INK, ha="center", va="center", zorder=4)
+    ax.text(ac_x + ac_w / 2.0, ac_y + 0.72,
             r"$\Sigma^{(b+1)} = \Sigma^{(b)} - \frac{\Sigma^{(b)}_{:,i^*_b}(\Sigma^{(b)}_{:,i^*_b})^\top}{\Sigma^{(b)}_{i^*_b,i^*_b} + \sigma_n^2}$",
-            fontsize=8.3, color=INK, ha="center", va="center", zorder=4)
-    ax.text(ac_x + ac_w / 2.0, ac_y + 0.14,
+            fontsize=8.0, color=INK, ha="center", va="center", zorder=4)
+    ax.text(ac_x + ac_w / 2.0, ac_y + 0.24,
             r"Monotonic $\tilde{w}_\psi \Rightarrow \arg\max_x\, f = \arg\max_x\, y_{\mathrm{true}}$",
-            fontsize=6.5, color=SUB, ha="center", va="center", zorder=4)
+            fontsize=6.3, color=SUB, ha="center", va="center", zorder=4)
 
     # =========================================================================
-    # BOTTOM: Accurate Orthogonal Closed-Loop DBTL Feedback into Panel (b)
-    # (ESM-2 features in Panel (a) are precomputed once; loop updates D_r & refits GP!)
+    # HORIZONTAL ARROW: Panel (c) -> Panel (d)
     # =========================================================================
-    y_wire = 0.56
-    x_c_out = p3_x + p3_w / 2.0
-    x_b_in = p2_x + p2_w / 2.0
+    y_cd = row2_y + row2_h * 0.48
+    draw_arrow(ax, col2_x - 0.02, y_cd, col1_x + col1_w + 0.03, y_cd, color=INK, lw=1.25, ms=10.5)
+    mid_cd = 0.5 * (col1_x + col1_w + col2_x)
+    ax.text(mid_cd, y_cd + 0.14, r"Batch $\mathcal{B}_r$", fontsize=7.3, fontweight="bold", color=INK, ha="center", va="bottom")
+    ax.text(mid_cd, y_cd - 0.14, r"$(|\mathcal{B}_r|=B)$", fontsize=7.1, color=SUB, ha="center", va="top")
 
-    # Wet-Lab Assay box & Dataset Update box cleanly balanced underneath Panels (b)-(c)
-    wl_w, wl_h = 3.68, 0.64
-    wl_x, wl_y = 6.52, y_wire - wl_h / 2.0
-    draw_box(ax, wl_x, wl_y, wl_w, wl_h, fc="#FAFAFA", ec=INK, lw=0.95, r=0.03, zorder=4)
-    ax.text(wl_x + wl_w / 2.0, wl_y + 0.43, "Wet-Lab Functional Screening Assay",
-            fontsize=7.9, fontweight="bold", color=INK, ha="center", va="center", zorder=5)
-    ax.text(wl_x + wl_w / 2.0, wl_y + 0.17, "LOD censoring, ceiling saturation, noise & plate drift",
-            fontsize=6.8, color=SUB, ha="center", va="center", zorder=5)
+    # =========================================================================
+    # PANEL (d) BOTTOM-LEFT: 96-Well Microplate Illustration + Assay & Library Update
+    # =========================================================================
+    plate_img = os.path.join(ASSETS_DIR, "microplate_assay.png")
+    place_image(plate_img, col1_x + 0.12, row2_y + 0.62, 2.34, 2.06, zorder=3)
+    ax.text(col1_x + 1.29, row2_y + 0.40, "96-well functional assay plate",
+            fontsize=7.1, color=INK, ha="center", va="center", zorder=4)
+    ax.text(col1_x + 1.29, row2_y + 0.19, "(sparse active hits above LOD)",
+            fontsize=6.6, color=SUB, ha="center", va="center", zorder=4)
 
-    ds_w, ds_h = 3.12, 0.64
-    ds_x, ds_y = 2.66, y_wire - ds_h / 2.0
-    draw_box(ax, ds_x, ds_y, ds_w, ds_h, fc="#FAFAFA", ec=INK, lw=0.95, r=0.03, zorder=4)
-    ax.text(ds_x + ds_w / 2.0, ds_y + 0.43, r"Update Library $\mathcal{D}_r \leftarrow \mathcal{D}_{r-1} \cup \mathcal{B}_r$",
-            fontsize=7.9, fontweight="bold", color=INK, ha="center", va="center", zorder=5)
-    ax.text(ds_x + ds_w / 2.0, ds_y + 0.17, r"Censored observations $\{(x_i, y_i, r_i)\}$, $y_i \in [c_L, c_U]$",
-            fontsize=6.8, color=SUB, ha="center", va="center", zorder=5)
+    # Right sub-zone of Panel (d): Assay Artifacts + Dataset Update
+    as_x, as_y, as_w, as_h = col1_x + 2.54, row2_y + 1.48, 2.40, 1.20
+    up_x, up_y, up_w, up_h = col1_x + 2.54, row2_y + 0.20, 2.40, 1.00
 
-    # Wire 1: Panel (c) bottom -> right side of Wet-Lab Assay
-    ax.plot([x_c_out, x_c_out], [y_bot, y_wire], color=INK, lw=1.15, zorder=3)
-    draw_arrow(ax, x_c_out, y_wire, wl_x + wl_w + 0.03, y_wire, color=INK, lw=1.15, ms=10)
-    ax.text(x_c_out - 0.14, 1.04, r"Query batch $\mathcal{B}_r$ ($|\mathcal{B}_r|=B$)",
-            fontsize=7.2, color=INK, ha="right", va="center")
+    draw_box(ax, as_x, as_y, as_w, as_h, fc="#FFFFFF", ec="#4B5563", lw=0.85, r=0.03, zorder=2)
+    ax.text(as_x + 0.10, as_y + 1.01, "Physical Assay Effects",
+            fontsize=7.6, fontweight="bold", color=AMBER, ha="left", va="center", zorder=4)
+    ax.text(as_x + 0.10, as_y + 0.72, r"• Left censoring ($y_i \leq c_L$, LOD)",
+            fontsize=6.9, color=INK, ha="left", va="center", zorder=4)
+    ax.text(as_x + 0.10, as_y + 0.45, r"• Right censoring ($y_i \geq c_U$, ceiling)",
+            fontsize=6.9, color=INK, ha="left", va="center", zorder=4)
+    ax.text(as_x + 0.10, as_y + 0.19, "• Heteroscedastic noise & plate drift",
+            fontsize=6.9, color=INK, ha="left", va="center", zorder=4)
 
-    # Wire 2: Wet-Lab Assay -> Dataset Update
-    draw_arrow(ax, wl_x, y_wire, ds_x + ds_w + 0.03, y_wire, color=INK, lw=1.15, ms=10)
-    ax.text(0.5 * (wl_x + ds_x + ds_w), y_wire + 0.12, r"$(x_i, y_i, r_i)$",
-            fontsize=7.2, color=INK, ha="center", va="bottom")
+    draw_arrow(ax, as_x + as_w / 2.0, as_y, as_x + as_w / 2.0, up_y + up_h + 0.02, color=INK, lw=0.95, ms=8.5)
 
-    # Wire 3: Dataset Update -> UP directly into Panel (b) (Refit Warped Tobit GP on D_r)
-    x_refit = p2_x + 1.18
-    draw_arrow(ax, x_refit, ds_y + ds_h, x_refit, y_bot - 0.03, color=RED, lw=1.2, ms=10.5)
-    ax.text(x_refit + 0.12, 1.05, r"Refit surrogate on $\mathcal{D}_r$ (Round $r \leftarrow r+1$)",
-            fontsize=7.2, fontweight="bold", color=RED, ha="left", va="center")
+    draw_box(ax, up_x, up_y, up_w, up_h, fc="#FAFAFA", ec=INK, lw=0.9, r=0.03, zorder=2)
+    ax.text(up_x + 0.10, up_y + 0.81, "DBTL Library Update",
+            fontsize=7.6, fontweight="bold", color=RED, ha="left", va="center", zorder=4)
+    ax.text(up_x + up_w / 2.0, up_y + 0.49,
+            r"$\mathcal{D}_r \leftarrow \mathcal{D}_{r-1} \cup \{(x_i, y_i, r_i)\}_{i \in \mathcal{B}_r}$",
+            fontsize=7.5, color=INK, ha="center", va="center", zorder=4)
+    ax.text(up_x + up_w / 2.0, up_y + 0.18,
+            r"$\mathcal{U}_r \leftarrow \mathcal{X} \setminus \mathcal{D}_r$   (Round $r = 1 \ldots R$)",
+            fontsize=7.0, color=SUB, ha="center", va="center", zorder=4)
+
+    # =========================================================================
+    # CLOSED-LOOP RETURN WIRE: Panel (d) -> Center Corridor -> Panel (b) (ZERO CROSSINGS!)
+    # =========================================================================
+    y_corr = 0.5 * (row1_y + row2_y + row2_h)  # 3.63
+    x_d_out = up_x + up_w * 0.72               # 4.45 (right side of Panel d)
+    x_b_in = col2_x + 0.92                     # 6.74 (left side of Panel b, well left of x_bc=9.66!)
+
+    ax.plot([x_d_out, x_d_out], [row2_y + row2_h, y_corr], color=RED, lw=1.35, zorder=7)
+    ax.plot([x_d_out, x_b_in], [y_corr, y_corr], color=RED, lw=1.35, zorder=7)
+    draw_arrow(ax, x_b_in, y_corr, x_b_in, row1_y - 0.03, color=RED, lw=1.35, ms=11, zorder=8)
+    ax.text(0.5 * (x_d_out + x_b_in) - 0.05, y_corr + 0.08,
+            r"Refit surrogate on $\mathcal{D}_r$ (Round $r \leftarrow r+1$)",
+            fontsize=7.3, fontweight="bold", color=RED, ha="center", va="bottom",
+            bbox=dict(boxstyle="square,pad=0.06", facecolor="#FFFFFF", edgecolor="none", alpha=0.92), zorder=9)
 
     png_path = os.path.join(OUT_DIR, "fig0_workflow_overview.png")
     pdf_path = os.path.join(OUT_DIR, "fig0_workflow_overview.pdf")
-    fig.savefig(png_path, dpi=300, bbox_inches="tight", pad_inches=0.05, facecolor="#FFFFFF")
-    fig.savefig(pdf_path, bbox_inches="tight", pad_inches=0.05, facecolor="#FFFFFF")
+    fig.savefig(png_path, dpi=300, bbox_inches="tight", pad_inches=0.06, facecolor="#FFFFFF")
+    fig.savefig(pdf_path, bbox_inches="tight", pad_inches=0.06, facecolor="#FFFFFF")
     plt.close(fig)
     print(f"Saved: {png_path} ({os.path.getsize(png_path):,} bytes)")
     print(f"Saved: {pdf_path} ({os.path.getsize(pdf_path):,} bytes)")

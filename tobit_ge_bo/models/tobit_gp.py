@@ -311,7 +311,8 @@ class WarpedTobitGP(nn.Module):
             if not accepted:
                 break
 
-        self.last_newton_steps = steps_used
+        if f_init is None:
+            self.last_newton_steps = steps_used
         return f
 
     def laplace_log_marginal_likelihood(

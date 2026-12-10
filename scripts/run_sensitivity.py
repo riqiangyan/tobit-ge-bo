@@ -20,6 +20,7 @@ os.environ.setdefault("LOKY_MAX_CPU_COUNT", "1")
 
 import argparse
 import time
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 from typing import Dict, List
 
@@ -210,26 +211,27 @@ def main() -> None:
     parser.add_argument("--data_dir", type=Path, default=Path("data/landscapes"))
     parser.add_argument("--out_dir", type=Path, default=Path("results/sensitivity"))
     parser.add_argument("--n_seeds", type=int, default=8)
+    parser.add_argument("--workers", type=int, default=max(1, min(12, os.cpu_count() or 4)))
     args = parser.parse_args()
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
     sub_ls = {k: args.data_dir / f"{k}.csv" for k in ["GB1", "T7"] if (args.data_dir / f"{k}.csv").exists()}
 
-    print("[sensitivity] 1/3 Threshold misspecification analysis...")
+    print("[sensitivity] 1/3 Threshold misspecification analysis...", flush=True)
     df_miss = run_threshold_misspecification(sub_ls, n_seeds=args.n_seeds)
     df_miss.to_csv(args.out_dir / "threshold_misspec.csv", index=False)
 
-    print("[sensitivity] 2/3 Hyperparameter (beta) and batch-size (B) sweep...")
+    print("[sensitivity] 2/3 Hyperparameter (beta) and batch-size (B) sweep...", flush=True)
     df_sweep = run_hyperparam_and_batch_sweep(sub_ls, n_seeds=args.n_seeds)
     df_sweep.to_csv(args.out_dir / "hyperparam_batch_sweep.csv", index=False)
 
     gb1_csv = args.data_dir / "GB1.csv"
     if gb1_csv.exists():
-        print("[sensitivity] 3/3 Newton convergence & runtime complexity scaling on 149k GB1...")
+        print("[sensitivity] 3/3 Newton convergence & runtime complexity scaling on 149k GB1...", flush=True)
         df_comp = run_complexity_and_newton_profile(gb1_csv, n_repeats=5)
         df_comp.to_csv(args.out_dir / "complexity_newton_profile.csv", index=False)
 
-    print(f"[sensitivity] Saved all sensitivity tables to {args.out_dir}")
+    print(f"[sensitivity] Saved all sensitivity tables to {args.out_dir}", flush=True)
 
 
 if __name__ == "__main__":

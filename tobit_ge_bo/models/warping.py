@@ -107,8 +107,7 @@ class BoxCoxWarping(MonotonicWarping):
     def _raw_forward_with_log_deriv(self, y: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
         lam = self.lam
         delta = self.delta
-        # Use torch.where(y >= 0) so right-derivative at y == 0.0 is 1.0 across all PyTorch versions
-        yp = torch.where(y >= 0.0, y, torch.zeros_like(y)) + delta
+        yp = torch.clamp(y, min=0.0) + delta
         log_yp = torch.log(yp)
 
         # Numerically smooth Box-Cox around lam -> 0 using expm1(lam * log_yp) / lam
